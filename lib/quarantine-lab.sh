@@ -75,7 +75,8 @@ quarantine_lab_run() (
   vector_enabled_manifest() {
     cp "$LAB_MODS" "$1" || return 1
   }
-  vector_version_code() { echo 999; }
+  vector_version_code() { echo 3112; }
+  vector_version_supported() { return 0; }
   boot_id() { echo '00000000-0000-4000-8000-000000000001'; }
   # Inject an evidence-ledger failure without changing transaction code.
   q_event() {

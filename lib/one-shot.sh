@@ -33,7 +33,7 @@ os_safe_environment() {
   [ ! -e "$BOOT_DIR/manual-restore" ] && [ ! -e "$BOOT_DIR/recovery-performed" ] || return 1
   [ "$(getprop sys.boot_completed 2>/dev/null)" != 1 ] || return 1
   [ -z "$(pidof vectord 2>/dev/null)" ] || return 1
-  [ "$(vector_version_code)" = 3112 ] || return 1
+  vector_version_supported || return 1
   for OS_PATH in "$DB" "$DB-wal" "$DB-shm" "$DB-journal"; do
     [ ! -L "$OS_PATH" ] || return 1
   done
@@ -56,6 +56,17 @@ os_manifest_db() {
   "$OS_SQLITE" -readonly "$1" 'SELECT module_pkg_name FROM modules WHERE enabled=1 ORDER BY module_pkg_name;' 2>/dev/null |
     grep -v '^lspd$' | LC_ALL=C sort -u
 }
+os_schema() {
+  (
+    OS_SCHEMA_SQL="$(sqlite_tool)" || exit 1
+    "$OS_SCHEMA_SQL" -readonly "$1" 'PRAGMA user_version;' || exit 1
+    "$OS_SCHEMA_SQL" -readonly "$1" "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type,name;" || exit 1
+  )
+}
+os_schema_matches() {
+  OS_SCHEMA_A="$(private_db_view "$1" os_schema)" && OS_SCHEMA_B="$(os_schema "$2")" &&
+    [ -n "$OS_SCHEMA_A" ] && [ "$OS_SCHEMA_A" = "$OS_SCHEMA_B" ]
+}
 os_stage_checks() {
   os_setup || return 1
   [ ! -e "$OS_REQ" ] && [ ! -e "$OS_TX" ] || {
@@ -73,8 +84,9 @@ os_stage_checks() {
   grep -Fxq 'vector=VECTOR_RESPONDING' "$STATE_DIR/boot-trial/stable.txt" 2>/dev/null || {
     echo 'This boot lacks a successful real copy-only rehearsal' >&2; return 1;
   }
-  [ "$(vector_version_code)" = 3112 ] && vector status >/dev/null 2>&1 || return 1
+  vector_version_supported && vector status >/dev/null 2>&1 || return 1
   os_verified_rescue || { echo 'The verified custom recovery DB is missing or invalid' >&2; return 1; }
+  os_schema_matches "$DB" "$OS_RESCUE_DB" || { echo "Vector database schema mismatch or unavailable" >&2; return 1; }
   # Reject snapshot drift even if the rescue file passes integrity.
   OS_DB_MAN="$OS_ROOT/current-$$.enabled"
   OS_RESCUE_MAN="$OS_ROOT/rescue-$$.enabled"
@@ -90,23 +102,35 @@ os_stage_checks() {
   [ ! -e "$DB.guardian-oneshot-stage" ] && [ ! -L "$DB.guardian-oneshot-stage" ] || return 1
   echo 'PASS_GUARDIAN_ONE_SHOT_PREFLIGHT'
   echo "boot_id=$OS_ORIGIN"
-  echo 'vector_version=3112'
+  echo "vector_version=$(vector_version_code)"
   echo 'live_db_label=u:object_r:system_file:s0'
   echo 'enabled_inventory=MATCHED'
   echo 'real_restore=NOT_YET_ATTEMPTED'
 }
 os_stage() {
   os_stage_checks || return 1
+  os_stage_payload "$OS_RESCUE_DB"
+}
+# Shared journal request writer. Incident callers also supply a verified digest
+# and manifest; never stage if the baseline moved since the incident.
+os_stage_payload() {
+  OS_SOURCE="$1" OS_REQUIRED_SHA="${2:-}" OS_REQUIRED_MAN="${3:-}"
   # Source pinning into private state is allowed while Android is booted.
   OS_NEW="$OS_ROOT/payload.tmp.$$"
-  cp "$OS_RESCUE_DB" "$OS_NEW" || return 1
+  cp "$OS_SOURCE" "$OS_NEW" || return 1
   chmod 600 "$OS_NEW" || return 1
   db_integrity "$OS_NEW" || { rm -f "$OS_NEW"; return 1; }
   OS_DIGEST="$(os_sha "$OS_NEW")" || { rm -f "$OS_NEW"; return 1; }
+  if [ -n "$OS_REQUIRED_SHA" ] && [ "$OS_DIGEST" != "$OS_REQUIRED_SHA" ]; then
+    rm -f "$OS_NEW"; return 1
+  fi
   os_manifest_db "$OS_NEW" > "$OS_ROOT/expected.enabled" || return 1
   [ -s "$OS_ROOT/expected.enabled" ] || return 1
+  if [ -n "$OS_REQUIRED_MAN" ] && ! cmp -s "$OS_ROOT/expected.enabled" "$OS_REQUIRED_MAN"; then
+    rm -f "$OS_NEW" "$OS_ROOT/expected.enabled"; return 1
+  fi
   mv "$OS_NEW" "$OS_ROOT/payload.db" || return 1
-  printf '%s\n' "$OS_ORIGIN|3112|$OS_DIGEST" > "$OS_ROOT/request.tmp.$$" || return 1
+  printf '%s\n' "$OS_ORIGIN|$(vector_version_code)|$OS_DIGEST" > "$OS_ROOT/request.tmp.$$" || return 1
   mv "$OS_ROOT/request.tmp.$$" "$OS_REQ" || return 1
   sync
   echo 'PASS_GUARDIAN_ONE_SHOT_STAGED'
@@ -218,9 +242,9 @@ os_early() {
   OS_BEFORE=unknown OS_AFTER=unknown OS_LABEL=unknown
   if ! os_safe_environment; then os_receipt REFUSED unsafe_boot_or_file_metadata; return 0; fi
   case "$OS_WANTED" in ''|*[!a-fA-F0-9]*) os_receipt REFUSED invalid_source_digest; return 0;; esac
-  if [ "${#OS_WANTED}" -ne 64 ] || [ "$OS_VER" != 3112 ] ||
+  if [ "${#OS_WANTED}" -ne 64 ] || ! version_at_least "$OS_VER" "$VECTOR_MIN_VERSION" || [ "$OS_VER" != "$(vector_version_code)" ] ||
      [ "$(os_sha "$OS_ROOT/payload.db")" != "$OS_WANTED" ] ||
-     ! db_integrity "$OS_ROOT/payload.db"; then
+     ! db_integrity "$OS_ROOT/payload.db" || ! os_schema_matches "$DB" "$OS_ROOT/payload.db"; then
     os_receipt REFUSED snapshot_changed_or_invalid; return 0
   fi
   OS_BEFORE="$(os_sha "$DB")"

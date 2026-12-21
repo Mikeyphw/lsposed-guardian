@@ -134,3 +134,50 @@ parity and contract jobs plus Vector compatibility, softlock, extended
 softlock, backup vault and boot probe suites. Missing or failing CI is not
 qualified. Real Vector/Android actions remain a separate explicitly approved
 device gate; no auto-root install, restore, reboot, merge or release occurs.
+
+## v0.12.5: AshReXcue boot-incident evidence
+
+Minimum supported versionCodes: **Vector 3112** (2.2) and **AshReXcue 201**
+(10.1). There is no upper version pin. Runtime CLI/SQLite contract checks
+still apply; older or unrecognized AshReXcue installations still retain reboot
+ownership. A one-shot restore records the actual staging version and refuses
+if the installed version changes before execution (restage after updating);
+the live and payload schemas must agree.
+
+Guardian registers the kernel boot before the service and samples early boot
+through the stability and softlock observation windows. The research signature
+is a late SystemUI appearance (observed absent at >=75 s, first present at
+>=90 s), at least 30 matching SystemUI error lines in one recent boot-bounded
+log window, and persistent boot-completed RUNNING_LOCKED plus resolved
+FallbackHome for at least 15 seconds. It is **observation only** and blocks
+known-good promotion; it does not authorize automatic recovery. Missing probes
+do not count as affirmative signals. Thresholds are derived from one device's
+research evidence and are not device-qualified.
+
+Commands:
+
+* `guardian.sh incidents` — retained kernel boot IDs.
+* `guardian.sh incident BOOT_ID` — per-boot evidence, early and baseline
+  enabled critical scopes, explicit Vector module loading evidence where
+  available, and AshReXcue watchdog reason matched by kernel boot ID.
+* `guardian.sh incident-plan BOOT_ID` — verifies that the same pinned
+  known-good snapshot is still available, without restoring it.
+* `guardian.sh incident-restore BOOT_ID --apply` — explicitly stage the verified
+  incident baseline for the next hardware boot, using the existing one-shot journal.
+* `guardian.sh vector-capabilities` — compatibility floors and runtime checks.
+
+The early inventory uses read-only SQLite with the Vector scope schema. If
+SQLite or that schema is unavailable, attribution stays unknown. AshReXcue
+watchdog events identify a failed boot, **not its cause**. The existing
+crash-history blame finder continues to work independently; neither scope
+membership nor an explicit module-load line establishes causality. If Guardian
+never reached the service or AshReXcue logs have rotated, evidence may be
+incomplete. No root-module list is used as an LSPosed suspect list.
+
+Unattended incident rollback remains blocked. Manual incident restoration requires
+a corroborated earlier incident, the same attested pinned baseline, a matching
+schema, a stable current boot, a real copy-only rehearsal, and the separately
+verified current-state rescue backup. It uses the existing one-shot journal,
+retains original DB/sidecars and validates expected enabled modules afterward.
+The new incident rollback path has not been device-qualified. AshReXcue remains the platform reboot
+owner, and the new detector does not disable any module or restart anything.

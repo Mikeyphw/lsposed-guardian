@@ -11,14 +11,20 @@ class VectorCompatibilityTests(unittest.TestCase):
         self.addCleanup(self.f.doCleanups)
 
     def test_future_version_works_with_verified_cli_contract(self):
-        for version in (100, 3113, 999999):
+        for version in (3112, 3113, 999999):
             with self.subTest(version=version):
                 self.f.vector_prop.write_text(f'id=zygisk_vector\nversionCode={version}\n')
                 out = self.f.run_shell('guardian.sh', 'vector-capabilities')
                 self.assertIn(f'vector_version_code={version}', out)
                 self.assertIn('vector_module_toggle=available_with_transaction_checks', out)
-                if version != 3112:
-                    self.assertIn('vector_offline_restore=blocked_unqualified_version', out)
+                self.assertIn('vector_offline_restore=minimum_met_additional_gates_required', out)
+
+    def test_below_minimum_blocks_writes(self):
+        self.f.vector_prop.write_text('id=zygisk_vector\nversionCode=3111\n')
+        out=self.f.run_shell('guardian.sh','vector-capabilities')
+        self.assertIn('below_minimum_version',out)
+        self.assertIn('vector_offline_restore=blocked_unsupported_version',out)
+        self.f.run_shell('guardian.sh','disable','mod.alpha',expect=1)
 
     def test_compact_json_counts_all_members(self):
         cli=self.f.vector
@@ -58,7 +64,7 @@ class VectorCompatibilityTests(unittest.TestCase):
         self.f.vector_prop.write_text('id=zygisk_vector\nversionCode=something\n')
         out=self.f.run_shell('guardian.sh', 'vector-capabilities')
         self.assertIn('vector_module_toggle=blocked', out)
-        self.assertIn('vector_offline_restore=blocked_unqualified_version', out)
+        self.assertIn('vector_offline_restore=blocked_unsupported_version', out)
 
 
 if __name__=='__main__':unittest.main()

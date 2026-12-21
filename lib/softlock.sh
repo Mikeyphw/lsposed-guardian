@@ -147,6 +147,7 @@ sl_observe() {
     if ! boot_complete || [ "$(read_first "$BOOT_DIR/pending-id")" != "$(boot_id)" ]; then
       sl_record unverified boot_identity_changed || :; return 3
     fi
+    if command -v in_sample >/dev/null 2>&1; then in_sample || :; fi
     SL_SIGNAL="$(sl_session_signal)"
     case "$SL_SIGNAL" in
       boot_progress|fallback_keyguard_failure|fallback_process_start_storm)
@@ -290,7 +291,7 @@ sl_recover() {
     [ "$(read_first "$SL_DIR/boot-id")" = "$(boot_id)" ] &&
     [ "$(read_first "$BOOT_DIR/pending-id")" = "$(boot_id)" ] &&
     [ "$(read_first "$BOOT_DIR/last-success-id")" != "$(boot_id)" ] || return 1
-  if [ -d /data/adb/modules/AshLooper ] || [ -d /data/adb/modules/ashrexcue ]; then
+  if ash_present; then
     sl_record confirmed ashrexcue_owns_reboot || :; return 1
   fi
   # Selective intervention is an independent, explicit policy and one-shot.

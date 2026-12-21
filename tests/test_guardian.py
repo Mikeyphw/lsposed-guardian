@@ -73,7 +73,7 @@ print('unknown command',args,file=sys.stderr); sys.exit(1)
 ''')
         self.vector.chmod(0o755)
         self.vector_prop=self.base/'vector-module.prop'
-        self.vector_prop.write_text('id=zygisk_vector\nversionCode=100\n')
+        self.vector_prop.write_text('id=zygisk_vector\nversionCode=3112\n')
         (self.fakebin / "dumpsys").write_text("""#!/bin/sh
 case "$1" in
   window) echo '  Window #0 Window{123 u0 Normal}:'; echo '    mAttrs=WM.LayoutParams{ty=1}'; echo '    isOnScreen=true' ;;
@@ -268,7 +268,7 @@ exit 1
         self.good_boot()
         self.run_shell('guardian.sh','arm',expect=1)
         self._make_db(version=0)
-        self.vector_prop.write_text('id=zygisk_vector\nversionCode=101\n')
+        self.vector_prop.write_text('id=zygisk_vector\nversionCode=3113\n')
         self.next_boot('boot-two');self.next_boot('boot-three');self.next_boot('boot-four')
         self.assertEqual(self.get_version(),0)
 
