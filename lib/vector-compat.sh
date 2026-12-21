@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # Vector integration uses capability checks, not a maximum versionCode.
 # Unknown versions retain read-only diagnostics; unsupported JSON contracts
-# block writes. Live SQLite replacement remains separately exact-version-gated.
+# block writes. Live SQLite replacement remains separately transaction- and schema-gated.
 VC_LAST_REASON=not_probed
 vc_identity() {
   [ -f "$VECTOR_PROP" ] && [ ! -L "$VECTOR_PROP" ] &&
@@ -11,6 +11,7 @@ vc_identity() {
 vc_json_inventory() {
   VC_DEST="$1"
   vc_identity || return 1
+  vector_version_supported || { VC_LAST_REASON=below_minimum_version; return 1; }
   cli_ready && [ ! -L "$VECTOR_CLI" ] || { VC_LAST_REASON=cli_missing_or_unsafe; return 1; }
   vector_bounded 8 status >/dev/null 2>&1 || { VC_LAST_REASON=daemon_unreachable; return 1; }
   if ! vector_bounded 8 --json modules ls > "$VC_DEST" 2>/dev/null; then
@@ -67,10 +68,11 @@ vc_status() {
     printf 'vector_module_toggle=blocked\n'
   fi
   printf 'vector_consistent_backup=runtime_checked_per_snapshot\n'
-  if [ "$(vector_version_code)" = 3112 ]; then
-    printf 'vector_offline_restore=version_pinned_additional_gates_required\n'
+  printf 'vector_min_version_code=%s\n' "$VECTOR_MIN_VERSION"
+  if vector_version_supported; then
+    printf 'vector_offline_restore=minimum_met_additional_gates_required\n'
   else
-    printf 'vector_offline_restore=blocked_unqualified_version\n'
+    printf 'vector_offline_restore=blocked_unsupported_version\n'
   fi
   printf 'compatibility_policy=capability_based_fail_closed\n'
 }

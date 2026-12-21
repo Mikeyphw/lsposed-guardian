@@ -183,6 +183,7 @@ history_sample_for_event() {
 
 history_decision() {
   HD_TARGET="$1"
+  HD_BOOT_FILTER="${2:-}"
   case ",$CRASH_EXCLUDE_PACKAGES," in
     *,"$HD_TARGET",*) echo 'decision=EXCLUDED_BY_USER'; echo 'automatic_action=disabled'; return 0 ;;
   esac
@@ -191,8 +192,14 @@ history_decision() {
   HD_EVENTS="$HD_BASE.events"
   HD_NOW="$(date +%s)"
   [ -s "$CRASH_FILE" ] || { echo 'recent_crash_count=0'; echo 'distinct_process_count=0'; echo 'decision=INSUFFICIENT_CRASH_EVIDENCE'; echo 'automatic_action=disabled'; return 0; }
-  awk -F '\t' -v p="$HD_TARGET" -v now="$HD_NOW" -v window="$CRASH_WINDOW_SECONDS" '
-    NF==4 && ($3==p || index($3,p ":")==1) && $2+0 >= now-window && $2+0 <= now+10 {print $1 "\t" $2 "\t" $4}
+  # Incident review must never borrow crashes from other boots. For an
+  # earlier incident, anchor the existing bounded window at its final matching
+  # retained event rather than the current wall clock.
+  if [ -n "$HD_BOOT_FILTER" ]; then
+    HD_NOW="$(awk -F '\t' -v b="$HD_BOOT_FILTER" -v p="$HD_TARGET" 'NF==4 && $1==b && ($3==p || index($3,p ":")==1) && $2+0>n {n=$2+0} END {printf "%.0f",n}' "$CRASH_FILE")"
+  fi
+  awk -F '\t' -v p="$HD_TARGET" -v b="$HD_BOOT_FILTER" -v now="$HD_NOW" -v window="$CRASH_WINDOW_SECONDS" '
+    NF==4 && (b=="" || $1==b) && ($3==p || index($3,p ":")==1) && $2+0 >= now-window && $2+0 <= now+10 {print $1 "\t" $2 "\t" $4}
   ' "$CRASH_FILE" > "$HD_EVENTS" || return 1
   HD_COUNT="$(wc -l < "$HD_EVENTS" | tr -d ' ')"
   printf 'recent_crash_count=%s\n' "$HD_COUNT"

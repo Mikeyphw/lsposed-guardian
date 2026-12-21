@@ -98,6 +98,43 @@ exit 1''')
     def boot_again(self, **extra):
         self.boot.write_text(BID2+'\n')
         return self.call('post-fs-data.sh',env={**self.env,'MOCK_BOOTED':'0',**extra})
+    def test_future_vector_version_can_stage_and_restore(self):
+        self.prop.write_text('id=zygisk_vector\nversionCode=5000\n')
+        self.stage()
+        self.assertIn('|5000|', (self.state/'one-shot/request').read_text())
+        self.boot_again()
+        self.assertIn('assessment=COMMITTED_PENDING_HEALTH', (self.state/'one-shot/early.txt').read_text())
+
+    def test_version_change_after_staging_refuses(self):
+        self.stage()
+        self.prop.write_text('id=zygisk_vector\nversionCode=5000\n')
+        self.boot_again()
+        self.assertIn('assessment=REFUSED', (self.state/'one-shot/early.txt').read_text())
+        self.assertEqual(self.family(),self.orig)
+
+    def test_incident_restore_stages_attested_different_inventory(self):
+        incident='33333333-4444-5555-6666-777777777777'
+        base='88888888-9999-aaaa-bbbb-cccccccccccc'
+        snap=self.state/'snapshots';snap.mkdir()
+        baseline=snap/'last-good.db';baseline.write_bytes(self.rdb.read_bytes())
+        with sqlite3.connect(baseline) as conn:
+            conn.execute("UPDATE modules SET module_pkg_name='test.known.good'")
+        digest=hashlib.sha256(baseline.read_bytes()).hexdigest()
+        for key,val in {'sha256':digest,'bytes':str(baseline.stat().st_size),
+                        'validation':'sqlite_integrity_verified','boot-id':base,
+                        'complete':base,'vector-version':'3112','enabled':'test.known.good'}.items():
+            (snap/('last-good.'+key)).write_text(val+'\n')
+        evidence=self.state/'incidents'/incident;evidence.mkdir(parents=True)
+        (evidence/'softlock').write_text('118\n')
+        (evidence/'baseline-sha').write_text(digest+'\n')
+        (evidence/'baseline-id').write_text(base+'\n')
+        self.assertIn('incident_restore_staged='+incident,
+                      self.call('guardian.sh','incident-restore',incident,'--apply'))
+        self.assertEqual(self.family(),self.orig)
+        self.boot_again()
+        self.assertIn('assessment=COMMITTED_PENDING_HEALTH', (self.state/'one-shot/early.txt').read_text())
+        self.assertEqual(self.db.read_bytes(),baseline.read_bytes())
+
     def test_complete_real_file_swap_and_health(self):
         self.stage();self.boot_again()
         result=(self.state/'one-shot/early.txt').read_text()

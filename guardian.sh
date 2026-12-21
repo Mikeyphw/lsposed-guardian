@@ -16,6 +16,7 @@ MODDIR="${0%/*}"
 . "$MODDIR/lib/auto-quarantine.sh" || exit 1
 . "$MODDIR/lib/safe-mode.sh" || exit 1
 . "$MODDIR/lib/softlock.sh" || exit 1
+. "$MODDIR/lib/incident.sh" || exit 1
 init_state || { echo 'Cannot initialize Guardian state (root required)' >&2; exit 1; }
 load_config
 
@@ -27,7 +28,11 @@ Usage: guardian.sh COMMAND [ARGS]
   status            Show recovery state and current framework health
   report            Emit machine-readable JSON diagnostic evidence
   doctor            Diagnose boot recovery, Vector CLI, backup and AshLooper
-  vector-capabilities  Runtime Vector API support (read-only, version agnostic)
+  vector-capabilities  Runtime Vector API support (read-only, minimum versions)
+  incidents         List retained boot evidence IDs
+  incident [BOOT_ID|current]  Show softlock/early-failure and LSPosed attribution evidence
+  incident-plan [BOOT_ID|current]  Preview verified baseline recovery (read-only)
+  incident-restore BOOT_ID --apply  Manually stage verified incident baseline for next boot
   backup-enable --apply  Enable optional manual database snapshot vault
   backup-disable         Disable manual snapshot creation
   backup status|list|create|verify|inspect|modules|compare|menu|tools|restore
@@ -210,7 +215,8 @@ status() {
 doctor() {
   status
   echo '--- Diagnostics ---'
-  if [ -d /data/adb/modules/AshLooper ] || [ -d /data/adb/modules/ashrexcue ]; then
+  ash_compat_status
+  if ash_present; then
     echo 'AshLooper/AshReXcue: detected; Guardian never initiates reboots'
   else
     echo 'AshLooper/AshReXcue: not detected at common module IDs'
@@ -225,6 +231,18 @@ doctor() {
 # All commands that affect the daemon go through Vector's own authenticated CLI.
 case "${1:-help}" in
   help|-h|--help) help_text ;;
+  incidents)
+    [ -z "${2:-}" ] || { echo 'Usage: guardian.sh incidents'; exit 2; }
+    for I_DIR in "$IN_ROOT"/*; do [ -d "$I_DIR" ] && in_id_valid "${I_DIR##*/}" && echo "${I_DIR##*/}"; done
+    : ;;
+  incident-restore)
+    case "${2:-}" in -h|--help) echo 'Usage: guardian.sh incident-restore BOOT_ID --apply (manual next hardware boot; guarded journal)'; exit 0;; esac
+    [ "${3:-}" = --apply ] && [ -z "${4:-}" ] || { echo 'Usage: guardian.sh incident-restore BOOT_ID --apply' >&2; exit 2; }
+    in_stage_restore "${2:-}" ;;
+  incident|incident-plan)
+    case "${2:-}" in -h|--help) echo "Usage: guardian.sh $1 [BOOT_ID|current] (review only)"; exit 0;; esac
+    [ -z "${3:-}" ] || exit 2
+    if [ "$1" = incident ]; then in_report "${2:-current}"; else in_plan "${2:-current}"; fi ;;
   status) status ;;
   report)
     if [ "${2:-}" != '' ]; then echo 'report takes no parameters' >&2; exit 2; fi
@@ -308,7 +326,8 @@ case "${1:-help}" in
     esac ;;
   vector-capabilities)
     [ -z "${2:-}" ] || exit 2
-    vc_status ;;
+    vc_status
+    ash_compat_status ;;
   doctor) doctor ;;
   panel)
     echo "LSPOSED GUARDIAN $(guardian_version) / READ-ONLY PANEL"
@@ -624,7 +643,7 @@ case "${1:-help}" in
       vector status >/dev/null 2>&1 || {
         echo 'Refusing softlock rescue: stable boot and Vector required, or a restore/recovery is pending' >&2; exit 1;
       }
-    if [ -d /data/adb/modules/AshLooper ] || [ -d /data/adb/modules/ashrexcue ]; then
+    if ash_present; then
       echo 'Refusing Guardian softlock rescue: AshReXcue owns boot protection' >&2; exit 1
     fi
     if sl_probe; then
@@ -756,6 +775,7 @@ case "${1:-help}" in
   disable|enable)
     PKG="${2:-}"
     check_pkg "$PKG" || exit 2
+    vc_toggle_ready || { echo "Vector compatibility check failed: $VC_LAST_REASON" >&2; exit 1; }
     # Confirm successful change from a read-back; CLI request acceptance by itself
     # does not prove that this particular package changed state.
     if ! vector --json modules "$1" "$PKG" > "$LOG_DIR/last-toggle.json" 2>&1; then

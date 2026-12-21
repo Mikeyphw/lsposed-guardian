@@ -2,7 +2,7 @@
 # Non-SQLite bootloop fallback: request KernelSU Vector module disable for next boot.
 sm_status() {
   printf 'safe_mode_armed=%s\n' "$AUTO_SAFE_MODE"
-  if [ -d /data/adb/modules/AshLooper ] || [ -d /data/adb/modules/ashrexcue ]; then
+  if ash_present; then
     echo 'safe_mode_owner=ASHREXCUE_DEFERRED'
   else
     echo 'safe_mode_owner=GUARDIAN'
@@ -14,7 +14,7 @@ sm_early() {
   [ "$AUTO_SAFE_MODE" = 1 ] || return 0
   [ "$AUTO_RECOVERY" = 0 ] || return 0
   # Never compete with AshReXcue's own KernelSU module rollback/lockdown.
-  if [ -d /data/adb/modules/AshLooper ] || [ -d /data/adb/modules/ashrexcue ]; then
+  if ash_present; then
     log WARN 'AshReXcue present: leaving Vector bootloop lockdown to AshReXcue'
     return 0
   fi
@@ -41,7 +41,7 @@ sm_early() {
 # own one-shot SQLite journal, stored rescue backup, and Vector DB are untouched.
 sm_watchdog_reboot() {
   [ "$AUTO_BOOTLOOP_REBOOT" = 1 ] && [ "$AUTO_SAFE_MODE" = 1 ] && [ "$AUTO_RECOVERY" = 0 ] || return 0
-  if [ -d /data/adb/modules/AshLooper ] || [ -d /data/adb/modules/ashrexcue ]; then
+  if ash_present; then
     log WARN 'AshReXcue owns platform reboot protection; Guardian watchdog defers'
     return 0
   fi

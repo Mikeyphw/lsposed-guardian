@@ -7,6 +7,7 @@ MODDIR="${0%/*}"
 . "$MODDIR/lib/one-shot.sh" || exit 0
 . "$MODDIR/lib/safe-mode.sh" || exit 0
 . "$MODDIR/lib/softlock.sh" || exit 0
+. "$MODDIR/lib/incident.sh" || exit 0
 init_state || exit 0
 load_config
 ID="$(boot_id)"
@@ -17,6 +18,9 @@ LOCK="${GUARDIAN_LOCK_DIR:-/dev/lsposed_guardian_service_lock}"
 mkdir "$LOCK" 2>/dev/null || exit 0
 trap 'rmdir "$LOCK" 2>/dev/null || :' EXIT HUP INT TERM
 
+in_reconcile_previous || :
+in_start || :
+in_sample || :
 WAITED=0
 while ! boot_complete; do
   if [ "$WAITED" -ge "$BOOT_WAIT_SECONDS" ]; then
@@ -26,6 +30,7 @@ while ! boot_complete; do
   fi
   sleep 5
   WAITED=$((WAITED + 5))
+  in_sample || :
 done
 log BOOT 'Android boot completed; starting stability checks'
 
@@ -53,6 +58,7 @@ while [ "$ELAPSED" -lt "$STABILITY_SECONDS" ]; do
   fi
   sleep 5
   ELAPSED=$((ELAPSED + 5))
+  in_sample || :
 done
 STABLE=1
 if [ "$SYSTEMUI_STRIKES" -gt 0 ]; then
@@ -68,7 +74,7 @@ if [ "$SL_OBSERVE_RESULT" -eq 2 ]; then
   sl_recover || :
   exit 0
 fi
-if [ "$SL_OBSERVE_RESULT" -ne 0 ]; then
+if [ "$SL_OBSERVE_RESULT" -ne 0 ] || { [ -n "${IN_DIR:-}" ] && [ -s "$IN_DIR/softlock" ]; }; then
   # An unknown or delayed UI cannot be certified as a healthy user session.
   # It also must not be counted as an early-boot failure: Android's framework
   # processes remained stable. Preserve both classifications independently.

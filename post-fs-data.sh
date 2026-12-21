@@ -5,6 +5,7 @@ MODDIR="${0%/*}"
 . "$MODDIR/lib/boot-trial.sh" || exit 0
 . "$MODDIR/lib/one-shot.sh" || exit 0
 . "$MODDIR/lib/safe-mode.sh" || exit 0
+. "$MODDIR/lib/incident.sh" || exit 0
 init_state || exit 0
 load_config
 bp_early || :
@@ -14,6 +15,9 @@ ID="$(boot_id)"
 [ -n "$ID" ] || { log ERROR 'Boot ID missing, refusing recovery'; exit 0; }
 CURRENT="$(read_first "$BOOT_DIR/current-id")"
 [ "$ID" = "$CURRENT" ] && { log BOOT 'Same kernel boot ID, skipping duplicate/soft restart'; exit 0; }
+
+# Register boot identity before service; no database or Android binder reads here.
+in_register || :
 
 # Previous hardware boot was never declared healthy by the service.
 PENDING="$(read_first "$BOOT_DIR/pending-id")"

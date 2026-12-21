@@ -1,6 +1,6 @@
 id=lsposed_guardian
 name=LSPosed Guardian
-version=0.12.4
-versionCode=1204
+version=0.12.5
+versionCode=1205
 author=Community prototype
 description=Multi-signal post-boot health, opt-in selective quarantine + one framework restart, capability-based Vector compatibility, optional verified manual backups; unsafe SQLite restores disabled.

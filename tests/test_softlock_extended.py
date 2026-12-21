@@ -123,3 +123,51 @@ printf '%s %s\\n' "$1" "$2" >> "$FAKE_SOFT_RESTART_LOG"
         self.assertEqual((f.base/'restarts.log').read_text(),'')
 
 if __name__=='__main__': unittest.main()
+
+class ResearchIncidentTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.d = Path(self.temp.name)
+        self.root = Path(__file__).resolve().parents[1]
+
+    def run_incident(self, command):
+        import subprocess, os
+        return subprocess.check_output(
+            ['sh', '-c', '. lib/common.sh; . lib/incident.sh; ' + command],
+            cwd=self.root, text=True,
+            env={**os.environ, 'GUARDIAN_STATE_DIR':str(self.d),
+                 'GUARDIAN_ASH_LOG_DIR':str(self.d),
+                 'GUARDIAN_ASH_MODULE_ROOT':str(self.d)}).strip()
+
+    def test_research_signature_latches_burst_but_requires_persistence(self):
+        p = self.d/'samples'
+        p.write_text('87|absent|0|BOOTING|unknown|0\n102|present|1|RUNNING_LOCKED|FALLBACK|37\n118|present|1|RUNNING_LOCKED|FALLBACK|0\n')
+        self.assertEqual(self.run_incident(f'in_evaluate "{p}"'), 'correlated_softlock')
+        for replacement in (
+            ('87|absent','87|unknown'), ('|37','|4'),
+            ('118|present|1|RUNNING_LOCKED','118|present|1|RUNNING_UNLOCKED'),
+            ('118|present','110|present'),
+            ('118|present|1|RUNNING_LOCKED|FALLBACK','118|present|1|RUNNING_LOCKED|REAL'),
+        ):
+            original=p.read_text()
+            p.write_text(original.replace(*replacement))
+            self.assertEqual(self.run_incident(f'in_evaluate "{p}"'), 'insufficient_evidence')
+            p.write_text(original)
+
+    def test_ash_version_floor_and_boot_id_correlation(self):
+        ash=self.d/'AshLooper'; ash.mkdir()
+        for code, expected in [(200,'unsupported'),(201,'supported'),(250,'supported')]:
+            (ash/'module.prop').write_text(f'id=AshLooper\nversionCode={code}\n')
+            out=self.run_incident('ash_compat_status')
+            self.assertIn(f'ashrexcue_integration={expected};',out)
+        bid='11111111-2222-3333-4444-555555555555'
+        (self.d/'ash-version').write_text('201\n')
+        log=self.d/'AshReXcueSession-test.log'
+        log.write_text('[Boot ID: '+bid+']\nManual restart\n[Boot ID: other]\nError boot did NOT complete within 120s\n')
+        cmd=f'IN_DIR="{self.d}"; IN_ID="{bid}"; in_ash_reason'
+        self.assertEqual(self.run_incident(cmd),'')
+        log.write_text('[Boot ID: '+bid+']\nError boot did NOT complete within 120s\n')
+        self.assertEqual(self.run_incident(cmd),'boot_timeout')

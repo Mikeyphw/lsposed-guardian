@@ -169,6 +169,38 @@ vector_version_code() {
   [ -r "$VECTOR_PROP" ] || return 1
   sed -n 's/^versionCode=\([0-9][0-9]*\)$/\1/p' "$VECTOR_PROP" | head -n 1
 }
+# Minimum supported versions; future versions still need runtime contract checks.
+VECTOR_MIN_VERSION=3112
+ASH_MIN_VERSION=201
+version_at_least() {
+  is_number "$1" && [ "${#1}" -le 10 ] && [ "$1" -ge "$2" ] 2>/dev/null
+}
+vector_version_supported() {
+  [ -f "$VECTOR_PROP" ] && [ ! -L "$VECTOR_PROP" ] &&
+    grep -Fxq 'id=zygisk_vector' "$VECTOR_PROP" &&
+    version_at_least "$(vector_version_code)" "$VECTOR_MIN_VERSION"
+}
+ash_module_dir() {
+  for AM_DIR in "${GUARDIAN_ASH_MODULE_ROOT:-/data/adb/modules}/AshLooper" "${GUARDIAN_ASH_MODULE_ROOT:-/data/adb/modules}/ashrexcue"; do
+    if [ -d "$AM_DIR" ]; then printf '%s\n' "$AM_DIR"; return 0; fi
+  done
+  return 1
+}
+ash_present() { ash_module_dir >/dev/null; }
+ash_version_code() {
+  AV_DIR="$(ash_module_dir)" || return 1
+  [ -f "$AV_DIR/module.prop" ] && [ ! -L "$AV_DIR/module.prop" ] || return 1
+  grep -Eq '^id=(AshLooper|ashrexcue)$' "$AV_DIR/module.prop" || return 1
+  sed -n 's/^versionCode=\([0-9][0-9]*\)$/\1/p' "$AV_DIR/module.prop" | head -n 1
+}
+ash_version_supported() { version_at_least "$(ash_version_code)" "$ASH_MIN_VERSION"; }
+ash_compat_status() {
+  echo "ashrexcue_min_version_code=$ASH_MIN_VERSION"
+  echo "ashrexcue_version_code=$(ash_version_code)"
+  if ! ash_present; then echo 'ashrexcue_integration=absent'
+  elif ash_version_supported; then echo 'ashrexcue_integration=supported; runtime_log_contract_required'
+  else echo 'ashrexcue_integration=unsupported; reboot_ownership_deferred'; fi
+}
 valid_db() {
   [ -s "$1" ] || return 1
   [ "$(dd if="$1" bs=15 count=1 2>/dev/null)" = 'SQLite format 3' ]
@@ -185,6 +217,31 @@ sqlite_tool() {
     command -v sqlite3 2>/dev/null
   fi
 }
+# SQLite -readonly can still initialize a WAL shared-memory file. Query only
+# a private family copy; verify the source stayed unchanged across the copy.
+# The callback receives the private DB path then the remaining arguments.
+private_db_view() (
+  PV_SOURCE="$1"; PV_CALLBACK="$2"; shift 2
+  PV_DIR="$(mktemp -d "$STATE_DIR/db-view.XXXXXXXX")" || exit 1
+  trap 'rm -rf "$PV_DIR"' EXIT
+  trap 'exit 1' HUP INT TERM
+  for PV_EXT in '' -wal -shm -journal; do
+    [ ! -L "$PV_SOURCE$PV_EXT" ] || exit 1
+    if [ -f "$PV_SOURCE$PV_EXT" ]; then
+      cp "$PV_SOURCE$PV_EXT" "$PV_DIR/view.db$PV_EXT" || exit 1
+    else
+      [ -n "$PV_EXT" ] && [ ! -e "$PV_SOURCE$PV_EXT" ] || exit 1
+    fi
+  done
+  for PV_EXT in '' -wal -shm -journal; do
+    if [ -f "$PV_DIR/view.db$PV_EXT" ]; then
+      [ ! -L "$PV_SOURCE$PV_EXT" ] && cmp -s "$PV_SOURCE$PV_EXT" "$PV_DIR/view.db$PV_EXT" || exit 1
+    else
+      [ ! -e "$PV_SOURCE$PV_EXT" ] && [ ! -L "$PV_SOURCE$PV_EXT" ] || exit 1
+    fi
+  done
+  "$PV_CALLBACK" "$PV_DIR/view.db" "$@"
+)
 db_integrity() {
   [ -s "$1" ] && valid_db "$1" || return 1
   ST="$(sqlite_tool)" || return 2
