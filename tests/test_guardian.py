@@ -107,7 +107,7 @@ exit 1
 
         # Unit tests deliberately avoid persistent background collectors.
         self.state.mkdir(parents=True, exist_ok=True)
-        (self.state/'config.conf').write_text((ROOT/'config.defaults').read_text().replace('PASSIVE_CRASH_MONITOR=1', 'PASSIVE_CRASH_MONITOR=0').replace('RECOVERY_DEVICE_QUALIFIED=0','RECOVERY_DEVICE_QUALIFIED=1').replace('HISTORY_MONITOR=1','HISTORY_MONITOR=0').replace('SOFTLOCK_MONITOR=1','SOFTLOCK_MONITOR=0'))
+        (self.state/'config.conf').write_text((ROOT/'config.defaults').read_text().replace('PASSIVE_CRASH_MONITOR=1', 'PASSIVE_CRASH_MONITOR=0').replace('RECOVERY_DEVICE_QUALIFIED=0','RECOVERY_DEVICE_QUALIFIED=1').replace('HISTORY_MONITOR=1','HISTORY_MONITOR=0').replace('SOFTLOCK_MONITOR=1','SOFTLOCK_MONITOR=0').replace('SOFTLOCK_DELTA_AUTO=1','SOFTLOCK_DELTA_AUTO=0'))
         self.log_fixture = self.base/'logcat.txt'
         self.log_fixture.write_text('')
         (self.fakebin/'logcat').write_text('#!/bin/sh\n[ "${FAKE_LOGCAT_FAIL:-0}" = 1 ] && exit 42\ncat "$FAKE_LOGCAT_FILE"\n')

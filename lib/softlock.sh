@@ -20,7 +20,7 @@ sl_record() {
   fi
 }
 sl_status() {
-  echo "softlock_enabled=$AUTO_SOFTLOCK"
+  echo "softlock_enabled=$({ [ "$AUTO_SOFTLOCK" = 1 ] || [ "$SOFTLOCK_DELTA_AUTO" = 1 ]; } && echo 1 || echo 0)"
   echo "softlock_monitor=$SOFTLOCK_MONITOR"
   echo "softlock_grace_seconds=$SOFTLOCK_GRACE_SECONDS"
   SL_LAST="$(read_first "$SL_DIR/boot-id")"
@@ -210,7 +210,7 @@ sl_selective_candidate() {
 # evidence that the Zygote was restarted or the phone became usable.
 sl_watch_restart() {
   SL_OLD_PID="$1"
-  SL_TICKS=0 SL_CLEAR=0 SL_CHANGED=0
+  SL_TICKS=0 SL_CLEAR=0 SL_CHANGED=0 SL_CLEAR_PID=
   while [ "$SL_TICKS" -lt 18 ]; do
     sleep 5
     SL_TICKS=$((SL_TICKS + 1))
@@ -220,6 +220,7 @@ sl_watch_restart() {
       SL_CHANGED=1
       if boot_complete && vector_bounded 8 status >/dev/null 2>&1 &&
          [ "$(sl_session_signal)" = clear ]; then
+        if [ "$SL_CLEAR_PID" != "$SL_NEW_PID" ]; then SL_CLEAR=0; SL_CLEAR_PID="$SL_NEW_PID"; fi
         SL_CLEAR=$((SL_CLEAR + 1))
         if [ "$SL_CLEAR" -ge 2 ]; then
           write_atomic "$SL_DIR/restart-verification" ui_signals_clear_not_device_certified || :
@@ -228,6 +229,8 @@ sl_watch_restart() {
       else
         SL_CLEAR=0
       fi
+    else
+      SL_CLEAR=0; SL_CLEAR_PID=
     fi
   done
   if [ "$SL_CHANGED" = 1 ]; then SL_RESULT=framework_restarted_ui_unverified
@@ -248,6 +251,10 @@ sl_soft_restart() {
   write_atomic "$SL_DIR/restart-request" "$(boot_id)" || return 1
   write_atomic "$SL_DIR/restart-verification" pending_framework_restart || return 1
   # No automatic full reboot after an unverified framework restart.
+  sync
+  if [ -n "${1:-}" ]; then
+    sd_action_guard "$1" && [ "$SL_BEFORE_PID" = "$(read_first "$1/old-system-server")" ] || return 1
+  fi
   setprop ctl.restart zygote || {
     write_atomic "$SL_DIR/restart-verification" restart_command_failed || :; return 1;
   }

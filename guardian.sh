@@ -17,6 +17,7 @@ MODDIR="${0%/*}"
 . "$MODDIR/lib/safe-mode.sh" || exit 1
 . "$MODDIR/lib/softlock.sh" || exit 1
 . "$MODDIR/lib/incident.sh" || exit 1
+. "$MODDIR/lib/softlock-delta.sh" || exit 1
 init_state || { echo 'Cannot initialize Guardian state (root required)' >&2; exit 1; }
 load_config
 
@@ -92,6 +93,14 @@ Usage: guardian.sh COMMAND [ARGS]
   softlock-probe        Read-only single boot-progress window probe
   softlock-on --apply   Opt into post-boot rescue (arms bounded Vector fallback)
   softlock-off          Stop future post-boot automatic rescue actions
+  softlock-delta-on --apply  Automatically repair confirmed delta and restart framework
+  softlock-delta-off         Disarm automatic delta repair
+  softlock-delta-list        List recent incident IDs and outcomes
+  softlock-delta-inspect ID  Inspect verified applied actions (ID or current)
+  softlock-delta-qualification ID  Export read-only recovery evidence
+  softlock-delta-verify --apply  Reconcile current restart without restarting
+  softlock-delta-undo ID INDEX --apply  Reverse one verified action
+  softlock-delta-undo-scope BOOT_ID MODULE TARGET USER --apply  Restore one journaled scope
   softlock-session-probe  Read-only boot-progress/FallbackHome classification
   softlock-suspect PKG --apply  Preapprove ONE suspect; no immediate mutation
   softlock-selective-on --apply  Opt into one selective quarantine + Zygote restart
@@ -141,7 +150,7 @@ set_auto() {
 
 personal_config_set() {
   PCS_KEY="$1" PCS_VALUE="$2"
-  case "$PCS_KEY" in AUTO_QUARANTINE|AUTO_QUARANTINE_ALLOWLIST|AUTO_QUARANTINE_POLICY|AUTO_SAFE_MODE|AUTO_BOOTLOOP_REBOOT|AUTO_QUARANTINE_COOLDOWN_SECONDS|CRASH_EXCLUDE_PACKAGES|ACTION_NOTIFICATIONS|AUTO_SOFTLOCK|SOFTLOCK_SELECTIVE|SOFTLOCK_ZYGOTE_RESTART|SOFTLOCK_SUSPECT|BACKUP_VAULT_ENABLED|BACKUP_VAULT_LIMIT) : ;; *) return 1;; esac
+  case "$PCS_KEY" in AUTO_QUARANTINE|AUTO_QUARANTINE_ALLOWLIST|AUTO_QUARANTINE_POLICY|AUTO_SAFE_MODE|AUTO_BOOTLOOP_REBOOT|AUTO_QUARANTINE_COOLDOWN_SECONDS|CRASH_EXCLUDE_PACKAGES|ACTION_NOTIFICATIONS|AUTO_SOFTLOCK|SOFTLOCK_DELTA_AUTO|SOFTLOCK_SELECTIVE|SOFTLOCK_ZYGOTE_RESTART|SOFTLOCK_SUSPECT|BACKUP_VAULT_ENABLED|BACKUP_VAULT_LIMIT) : ;; *) return 1;; esac
   case "$PCS_VALUE" in *[!a-zA-Z0-9_.,]*) return 1;; esac
   PCS_TEMP="$CFG.personal.$$"
   # Rewrite a known key or append it. No eval, no shell metacharacters.
@@ -284,7 +293,7 @@ case "${1:-help}" in
     SL_STATE="$(read_first "$STATE_DIR/softlock/decision")"
     [ "$(read_first "$STATE_DIR/softlock/boot-id")" = "$(boot_id)" ] || SL_STATE=not_observed_this_boot
     case "$SL_STATE" in clear|confirmed|unverified|observing|disabled|not_observed_this_boot) : ;; *) SL_STATE=not_observed_this_boot ;; esac
-    printf '"softlock_monitor_enabled":%s,"softlock_rescue_armed":%s,"softlock_state":"%s",' "$([ "$SOFTLOCK_MONITOR" = 1 ] && echo true || echo false)" "$([ "$AUTO_SOFTLOCK" = 1 ] && echo true || echo false)" "$SL_STATE"
+    printf '"softlock_monitor_enabled":%s,"softlock_rescue_armed":%s,"softlock_state":"%s",' "$([ "$SOFTLOCK_MONITOR" = 1 ] && echo true || echo false)" "$({ [ "$AUTO_SOFTLOCK" = 1 ] || [ "$SOFTLOCK_DELTA_AUTO" = 1 ]; } && echo true || echo false)" "$SL_STATE"
     printf '"quarantine_active":%s,"quarantine_pending":%s,"automatic_quarantine_enabled":%s,"excluded_crash_packages":["com.openai.chatgpt"],' "$Q_ACTIVE" "$Q_PENDING" "$([ "$AUTO_QUARANTINE" = 1 ] && echo true || echo false)"
     printf '"collector_recent_poll":%s,"collector_last_poll_epoch":%s,"collector_last_poll_result":"%s","collector_last_poll_reason":"%s","collector_last_failure_reason":%s,' "$MON_RECENT" "$MON_AT" "$MON_RESULT" "$MON_REASON" "$FAIL_REASON_JSON"
         # Metadata pre-dating v0.5 has no recorded origin boot; report null rather than inventing one.
@@ -553,6 +562,7 @@ case "${1:-help}" in
     personal_config_set AUTO_SAFE_MODE 1 || exit 1
     personal_config_set AUTO_BOOTLOOP_REBOOT 1 || exit 1
     personal_config_set AUTO_QUARANTINE 1 || exit 1
+    personal_config_set SOFTLOCK_DELTA_AUTO 1 || exit 1
     echo 'PASS_GUARDIAN_AUTOMATIC_MODE_ARMED'
     echo 'scoped_crash_response=ALL_ELIGIBLE_UNIQUE_SCOPED_MODULES'
     echo 'bootloop_response=VECTOR_KSU_DISABLE_AND_BOUNDED_WATCHDOG'
@@ -565,6 +575,7 @@ case "${1:-help}" in
     personal_config_set AUTO_QUARANTINE 0 || exit 1
     personal_config_set AUTO_SAFE_MODE 0 || exit 1
     personal_config_set AUTO_BOOTLOOP_REBOOT 0 || exit 1
+    personal_config_set SOFTLOCK_DELTA_AUTO 0 || exit 1
     personal_config_set AUTO_SOFTLOCK 0 || exit 1
     personal_config_set SOFTLOCK_SELECTIVE 0 || exit 1
     personal_config_set SOFTLOCK_ZYGOTE_RESTART 0 || exit 1
@@ -576,6 +587,7 @@ case "${1:-help}" in
     sm_status
     echo "auto_bootloop_reboot=$AUTO_BOOTLOOP_REBOOT"
     echo "auto_softlock=$AUTO_SOFTLOCK"
+    echo "softlock_delta_auto=$SOFTLOCK_DELTA_AUTO"
     echo "crash_exclude_packages=$CRASH_EXCLUDE_PACKAGES"
     echo "collector_monitor_enabled=$PASSIVE_CRASH_MONITOR"
     echo "history_monitor_enabled=$HISTORY_MONITOR"
@@ -584,7 +596,22 @@ case "${1:-help}" in
     echo "notifications_enabled=$ACTION_NOTIFICATIONS"
     echo 'legacy_unjournaled_sqlite_restore=DISABLED'
     ;;
-  softlock-status) sl_status ;;
+  softlock-status) sl_status; sd_status ;;
+  softlock-delta-on)
+    [ "${2:-}" = --apply ] && [ -z "${3:-}" ] || exit 2
+    personal_config_set SOFTLOCK_DELTA_AUTO 1 || exit 1
+    echo "Automatic delta repair armed; no immediate mutation" ;;
+  softlock-delta-off)
+    personal_config_set SOFTLOCK_DELTA_AUTO 0 || exit 1
+    echo "Automatic delta repair disarmed; existing journals preserved" ;;
+  softlock-delta-list) [ "$#" -eq 1 ] || exit 2; sd_list ;;
+  softlock-delta-inspect) [ "$#" -eq 2 ] || exit 2; sd_inspect "$2" ;;
+  softlock-delta-qualification) [ "$#" -eq 2 ] || exit 2; sd_qualification "$2" ;;
+  softlock-delta-verify) [ "$#" -eq 2 ] && [ "$2" = --apply ] || exit 2; sd_resume ;;
+  softlock-delta-undo) [ "$#" -eq 4 ] && [ "$4" = --apply ] || exit 2; sd_undo "$2" "$3" ;;
+  softlock-delta-undo-scope)
+    [ "${6:-}" = --apply ] && [ -z "${7:-}" ] || exit 2
+    sd_undo_scope "$2" "$3" "$4" "$5" ;;
   softlock-events)
     if [ -s "$STATE_DIR/softlock/events.tsv" ]; then tail -n 30 "$STATE_DIR/softlock/events.tsv"; else echo "No softlock events recorded"; fi ;;
   softlock-probe)
@@ -625,6 +652,7 @@ case "${1:-help}" in
     [ "$AUTO_SOFTLOCK" = 1 ] || personal_config_set AUTO_SOFTLOCK 1 || exit 1
     personal_config_set SOFTLOCK_ZYGOTE_RESTART 1 || exit 1
     personal_config_set SOFTLOCK_SELECTIVE 1 || exit 1
+    personal_config_set SOFTLOCK_DELTA_AUTO 0 || exit 1
     echo 'selective_softlock=ARMED_ONCE_ON_CONFIRMED_EVIDENCE; no_module_mutated_now=true' ;;
   softlock-selective-off)
     personal_config_set SOFTLOCK_SELECTIVE 0 || exit 1
@@ -659,6 +687,7 @@ case "${1:-help}" in
   softlock-off)
     personal_config_set SOFTLOCK_SELECTIVE 0 || exit 1
     personal_config_set SOFTLOCK_ZYGOTE_RESTART 0 || exit 1
+    personal_config_set SOFTLOCK_DELTA_AUTO 0 || exit 1
     personal_config_set AUTO_SOFTLOCK 0 || exit 1
     echo 'PASS_GUARDIAN_SOFTLOCK_DISARMED; disable markers unchanged' ;;
   auto-allow|auto-deny)
@@ -709,6 +738,7 @@ case "${1:-help}" in
   safe-mode-disarm)
     personal_config_set SOFTLOCK_SELECTIVE 0 || exit 1
     personal_config_set SOFTLOCK_ZYGOTE_RESTART 0 || exit 1
+    personal_config_set SOFTLOCK_DELTA_AUTO 0 || exit 1
     personal_config_set AUTO_SOFTLOCK 0 || exit 1
     personal_config_set AUTO_SAFE_MODE 0 || exit 1
     echo 'AUTO_SAFE_MODE=0; any existing Vector disable marker is preserved' ;;

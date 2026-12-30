@@ -106,6 +106,7 @@ q_apply() {
   if ! write_atomic "$QPENDING/$PK.record" "$RECORD"; then
     rm -f "$BEFORE"; q_cleanup_inventory; q_unlock; return 1
   fi
+  if [ -n "${3:-}" ] && ! sd_action_guard "$3"; then q_cleanup_inventory; q_unlock; return 1; fi
   # After pending is durable, failures stay pending and require explicit reconciliation.
   if ! vector_bounded 15 --json modules disable "$PK" > "$LOG_DIR/last-quarantine-toggle.json" 2>&1 ||
      ! grep -Eq '"success"[[:space:]]*:[[:space:]]*true' "$LOG_DIR/last-quarantine-toggle.json" ||
@@ -148,6 +149,7 @@ q_rollback() {
   if ! write_atomic "$QPENDING/$PK.rollback" "$Q_RB_HASH"; then
     rm -f "$Q_ROLLBACK_BEFORE"; q_cleanup_inventory; q_unlock; return 1
   fi
+  if [ -n "${2:-}" ] && { ! cmp -s "$2" "$QACTIVE/$PK.record" || ! sd_coord_guard; }; then q_cleanup_inventory; q_unlock; return 1; fi
   if ! vector_bounded 15 --json modules enable "$PK" > "$LOG_DIR/last-quarantine-toggle.json" 2>&1 ||
      ! grep -Eq '"success"[[:space:]]*:[[:space:]]*true' "$LOG_DIR/last-quarantine-toggle.json" ||
      ! q_inventory "$PK" || ! q_is_on "$PK"; then

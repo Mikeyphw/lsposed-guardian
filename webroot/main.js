@@ -3,8 +3,8 @@
 // KernelSU exec's synchronous overload truncates output. Always use a named callback.
 const BASE='/data/adb/modules/lsposed_guardian/guardian.sh';
 const $=id=>document.getElementById(id);
-const READ_COMMANDS=new Set(['report','doctor','qualification','integrity','modules','history','history-changes','history-health','quarantine-status','quarantine-ledger','crash-audit','automatic-status','triage','collector-health','collect','notifications-status','softlock-status','softlock-probe','softlock-events','softlock-session-probe','vector-capabilities','backup status','backup list']);
-const WRITE_COMMANDS=new Set(['automatic-on --apply','automatic-off','safe-mode-arm --apply','safe-mode-disarm','notifications-on --apply','notifications-off','notifications-test --apply','softlock-on --apply','softlock-off','softlock-selective-on --apply','softlock-selective-off','backup-enable --apply','backup-disable','backup create --apply']);
+const READ_COMMANDS=new Set(['report','doctor','qualification','integrity','modules','history','history-changes','history-health','quarantine-status','quarantine-ledger','crash-audit','automatic-status','triage','collector-health','collect','notifications-status','softlock-status','softlock-delta-list','softlock-probe','softlock-events','softlock-session-probe','vector-capabilities','backup status','backup list']);
+const WRITE_COMMANDS=new Set(['automatic-on --apply','automatic-off','safe-mode-arm --apply','safe-mode-disarm','notifications-on --apply','notifications-off','notifications-test --apply','softlock-on --apply','softlock-delta-on --apply','softlock-off','softlock-selective-on --apply','softlock-selective-off','backup-enable --apply','backup-disable','backup create --apply']);
 const RETENTION=new Set(['1','3','5','10','20']);
 const SNAP_ID_RE=/^snap-[0-9]{8}_[0-9]{6}_[0-9]{6}$/;
 const COOLDOWNS=new Set(['3600','10800','21600','43200','86400','172800','604800']);
@@ -33,10 +33,12 @@ function command(args){
   const exclusion=/^(exclusion-add|exclusion-remove) ([^ ]+) --apply$/.exec(args);
   const cooldown=/^cooldown-set ([0-9]+) --apply$/.exec(args);
   const softlockSuspect=/^softlock-suspect ([^ ]+) --apply$/.exec(args);
+  const journalRead=/^softlock-delta-(inspect|qualification) (?:current|[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$/.test(args);
+  const journalUndo=/^softlock-delta-undo [a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12} (?:[1-9]|[12][0-9]|3[0-2]) --apply$/.test(args);
   const backupRead=/^backup (inspect|verify|modules) (snap-[0-9]{8}_[0-9]{6}_[0-9]{6})$/.exec(args);
   const backupCompare=/^backup compare (snap-[0-9]{8}_[0-9]{6}_[0-9]{6}) (snap-[0-9]{8}_[0-9]{6}_[0-9]{6})$/.exec(args);
   const backupLimit=/^backup limit ([0-9]+) --apply$/.exec(args);
-  if(!read&&!write&&!(scope&&safePkg(scope))&&!(plan&&safeTarget(plan))&&args!=='history-capture'&&!(structured&&safePkg(structured))&&!(moduleHistory&&safePkg(moduleHistory))&&!(exclusion&&safePkg(exclusion[2]))&&!(cooldown&&COOLDOWNS.has(cooldown[1]))&&!(softlockSuspect&&safePkg(softlockSuspect[1]))&&!backupRead&&!backupCompare&&!(backupLimit&&RETENTION.has(backupLimit[1])))return Promise.reject(new Error('Command not permitted by WebUI'));
+  if(!read&&!write&&!(scope&&safePkg(scope))&&!(plan&&safeTarget(plan))&&args!=='history-capture'&&!(structured&&safePkg(structured))&&!(moduleHistory&&safePkg(moduleHistory))&&!(exclusion&&safePkg(exclusion[2]))&&!(cooldown&&COOLDOWNS.has(cooldown[1]))&&!(softlockSuspect&&safePkg(softlockSuspect[1]))&&!journalRead&&!journalUndo&&!backupRead&&!backupCompare&&!(backupLimit&&RETENTION.has(backupLimit[1])))return Promise.reject(new Error('Command not permitted by WebUI'));
   if(!window.ksu||typeof window.ksu.exec!=='function')return Promise.reject(new Error('KernelSU bridge unavailable. Open WebUI from KernelSU.'));
   return new Promise((resolve,reject)=>{
     const cb=`__guardianUiCallback${++state.callbacks}`;let done=false;
@@ -189,15 +191,15 @@ function renderProtection(){
  const bootLabel=!policyKnown?'Unavailable':sm?(bootOwner?'Armed · deferred to AshReXcue':reboot?'Armed · watchdog on':'Armed · no watchdog'):'Disabled';
  const softKnown=state.lastRefreshOk&&!state.raw['softlock-status']?.startsWith('Unavailable:')&&/^[01]$/.test(sl.softlock_enabled||'');
  const softOn=softKnown&&sl.softlock_enabled==='1',softDecision=sl.softlock_decision||'unavailable';
- const selective=sl.softlock_selective_enabled==='1';
- const softBlocked=(selective?bootOwner:!sm||!reboot||bootOwner)||!r.softlock_monitor_enabled;
+ const selective=sl.softlock_selective_enabled==='1',delta=sl.softlock_delta_auto==='1';
+ const softBlocked=(!delta&&(selective?bootOwner:!sm||!reboot||bootOwner))||!r.softlock_monitor_enabled;
  const softLabel=!softKnown?'Unavailable':softOn?(softBlocked?'Armed · fallback unavailable':softDecision==='confirmed'?'Incident confirmed':softDecision==='clear'?'Armed · last boot check clear':'Armed · '+softDecision.replaceAll('_',' ')):'Disabled · detection only';
  text('softlock-protection',softLabel);text('softlock-state',!softKnown?'Unavailable':softOn?'Armed':'Off');
  statusClass($('softlock-protection'),softDecision==='confirmed'?'bad':!softKnown||softBlocked&&softOn?'warn':softOn?'good':null);
- $('softlock-on').disabled=!softKnown||softOn||sl.softlock_monitor!=='1'||bootOwner||!stable||state.writing||state.refreshing;
+ $('softlock-on').disabled=!softKnown||softOn||sl.softlock_monitor!=='1'||(!delta&&!stable)||state.writing||state.refreshing;
  $('softlock-off').disabled=!softKnown||!softOn||state.writing||state.refreshing;
  $('softlock-probe').disabled=state.writing||state.refreshing;
- fields('softlock-details',[['Current boot decision',softDecision.replaceAll('_',' ')],['Evidence',sl.softlock_reason||'Not recorded'],['Detection',sl.softlock_monitor==='1'?'Enabled':'Disabled / unavailable'],['Grace period',sl.softlock_grace_seconds?sl.softlock_grace_seconds+' seconds':'Unknown'],['Last observation',when(sl.softlock_last_epoch)],['Rescue attempted',sl.softlock_recovery_attempt||'No recorded attempt'],['Automatic action',softOn?(softBlocked?'Blocked by fallback policy':'Armed for next boot'):'Disabled']]);
+ fields('softlock-details',[['Current boot decision',softDecision.replaceAll('_',' ')],['Evidence',sl.softlock_reason||'Not recorded'],['Detection',sl.softlock_monitor==='1'?'Enabled':'Disabled / unavailable'],['Grace period',sl.softlock_grace_seconds?sl.softlock_grace_seconds+' seconds':'Unknown'],['Last observation',when(sl.softlock_last_epoch)],['Rescue attempted',sl.softlock_recovery_attempt||'No recorded attempt'],['Automatic action',softOn?(softBlocked?'Blocked by fallback policy':delta?'Delta repair + framework restart':'Armed for next boot'):'Disabled'],['Healthy reference',sl.softlock_delta_healthy_boot||'None yet'],['Delta result',sl.softlock_delta_result||'Not attempted'],['Delta source',sl.softlock_delta_plan_source||'None'],['Delta actions',sl.softlock_delta_actions||'0'],['AshReXcue coordination',sl.softlock_delta_coordination||sl.softlock_delta_ash_state||'Unknown']]);
  text('selective-state',!softKnown?'Unavailable':selective?'Armed':'Off');
  fields('selective-details',[['Preapproved module',sl.softlock_suspect||'None'],['Attempt',sl.softlock_selective_attempt||'No recorded attempt'],['Result',sl.softlock_selective_result||'Not attempted'],['Framework restart',sl.softlock_restart_verification||'Not verified']]);
  $('save-softlock-suspect').disabled=!softKnown||softOn||state.writing||state.refreshing;
@@ -290,6 +292,35 @@ async function modify(args,heading,warning){
  catch(e){state.lastActionNotice=`${heading} failed: ${errorText(e)}. Check effective policy.`}
  finally{state.writing=false;await refresh()}
 }
+async function loadDeltaJournal(){
+ const select=$('delta-journal-select');const old=select.value;clear(select);clear($('delta-journal-actions'));
+ text('delta-journal-output','Loading incidents…');
+ try{
+  const raw=await command('softlock-delta-list');
+  for(const line of raw.split(/\r?\n/)){const [id,result]=line.split('\t');if(!/^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$/.test(id))continue;
+   const option=add(select,'option',id+' · '+(result||'unknown'));option.value=id;}
+  if(!select.options.length){text('delta-journal-output','No recovery incidents recorded.');return;}
+  select.value=[...select.options].some(o=>o.value===old)?old:select.options[0].value;
+  await inspectDeltaJournal();
+ }catch(e){text('delta-journal-output',errorText(e))}
+}
+let deltaInspectSeq=0;
+async function inspectDeltaJournal(){
+ const id=$('delta-journal-select').value,seq=++deltaInspectSeq;clear($('delta-journal-actions'));
+ if(!id)return;
+ try{
+  const raw=await command('softlock-delta-inspect '+id);
+  if(seq!==deltaInspectSeq)return;
+  text('delta-journal-output',raw);
+  if(kv(raw).journal!=='verified_applied_prefix'||kv(raw).pending)return;
+  for(const line of raw.split(/\r?\n/)){const [kind,n,op,pkg,arg,user,undo]=line.split('\t');
+   if(kind!=='action'||!/^([1-9]|[12][0-9]|3[0-2])$/.test(n)||!safePkg(pkg)||!['D','R'].includes(op))continue;
+   const button=add($('delta-journal-actions'),'button',undo?'Action '+n+' · '+undo:op==='D'?'Undo quarantine: '+pkg:'Restore scope: '+pkg+' → '+arg+'/'+user,'btn-secondary');
+   button.type='button';button.disabled=!!undo;
+   button.addEventListener('click',async()=>{await modify('softlock-delta-undo '+id+' '+n+' --apply','Reverse recovery action '+n,'This may reintroduce the original soft-lock. Guardian will not restart Android automatically for this undo.');await inspectDeltaJournal()});
+  }
+ }catch(e){if(seq===deltaInspectSeq)text('delta-journal-output',errorText(e))}
+}
 function copyDiagnostics(){const payload=JSON.stringify({report:state.report,qualification:state.raw.qualification,integrity:state.raw.integrity,automatic_policy:state.raw['automatic-status'],softlock:state.raw['softlock-status'],softlock_events:state.raw['softlock-events'],history_health:state.raw['history-health'],crash_audit:state.raw['crash-audit']},null,2);if(navigator.clipboard?.writeText){navigator.clipboard.writeText(payload).then(()=>text('message','Diagnostics copied.'),()=>text('message','Clipboard denied; use technical details.'))}else{text('message','Clipboard unavailable in this WebView; use technical details.') }}
 function activityView(tab){const samples=tab==='samples';$('samples-pane').hidden=!samples;$('events-pane').hidden=samples;document.querySelectorAll('[data-activity]').forEach(b=>b.classList.toggle('selected',b.dataset.activity===tab))}
 document.querySelectorAll('.bottom-nav button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.tab)));
@@ -300,7 +331,9 @@ $('view-sampler').addEventListener('click',()=>{show('activity');activityView('s
 $('refresh').addEventListener('click',refresh);$('modulesearch').addEventListener('input',renderModules);$('modulefilter').addEventListener('change',renderModules);$('close-scopes').addEventListener('click',()=>{$('module-details').hidden=true});$('analyze').addEventListener('click',analyze);
 $('arm').addEventListener('click',()=>modify('automatic-on --apply','Enable automatic protection','Guardian may disable a uniquely eligible module and may request a bounded emergency bootloop fallback. Modules disabled previously are not automatically restored.'));
 $('disarm').addEventListener('click',()=>modify('automatic-off','Disarm all automatic actions','Future automatic responses will stop. Existing quarantine journals and safe-mode disable markers remain.'));
-$('softlock-on').addEventListener('click',()=>modify('softlock-on --apply','Enable post-boot rescue','This independently arms a bounded Vector fallback and watchdog without enabling crash quarantine. After persistent boot-progress evidence, Guardian may mark Vector disabled for the next boot and reboot once. The ROM must pass a read-only window compatibility probe.'));
+$('delta-journal-load').addEventListener('click',loadDeltaJournal);
+$('delta-journal-select').addEventListener('change',inspectDeltaJournal);
+$('softlock-on').addEventListener('click',()=>modify('softlock-delta-on --apply','Enable automatic delta repair','After confirmed post-boot failure, Guardian quarantines an evidenced suspect or rolls back the latest verified healthy configuration delta, then requests one framework restart. No blind restart or automatic SQLite restore.'));
 $('softlock-off').addEventListener('click',()=>modify('softlock-off','Disarm post-boot rescue','Detection remains read-only. Existing Vector disable markers and past recovery records will not be changed.'));
 $('save-softlock-suspect').addEventListener('click',()=>{const pkg=$('softlock-suspect').value.trim();if(!safePkg(pkg)){text('message','Invalid module package.');return}modify('softlock-suspect '+pkg+' --apply','Preapprove soft-lock suspect','Only this module is eligible for selective intervention. Selection is not proof of causality.');});
 $('selective-on').addEventListener('click',()=>modify('softlock-selective-on --apply','Arm selective soft-lock rescue','After sustained corroborated failure, Guardian may disable the approved module and restart Android Zygote once. This does NOT automatically arm a full reboot. Only enable after device compatibility testing.'));
