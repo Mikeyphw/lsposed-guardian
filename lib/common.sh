@@ -33,6 +33,7 @@ load_config() {
   AUTO_QUARANTINE=0 AUTO_QUARANTINE_ALLOWLIST= AUTO_QUARANTINE_POLICY=allowlist AUTO_QUARANTINE_COOLDOWN_SECONDS=43200 AUTO_SAFE_MODE=0 AUTO_BOOTLOOP_REBOOT=0 ACTION_NOTIFICATIONS=0
   SOFTLOCK_MONITOR=1 SOFTLOCK_GRACE_SECONDS=180 AUTO_SOFTLOCK=0
   SOFTLOCK_SELECTIVE=0 SOFTLOCK_ZYGOTE_RESTART=0 SOFTLOCK_SUSPECT=
+  SOFTLOCK_DELTA_AUTO=1
   BACKUP_VAULT_ENABLED=0 BACKUP_VAULT_LIMIT=5
   [ -f "$CFG" ] && . "$CFG"
   case "$AUTO_RECOVERY" in 0|1) : ;; *) AUTO_RECOVERY=0 ;; esac
@@ -41,6 +42,7 @@ load_config() {
   case "$ACTION_NOTIFICATIONS" in 0|1) : ;; *) ACTION_NOTIFICATIONS=0 ;; esac
   case "$SOFTLOCK_MONITOR" in 0|1) : ;; *) SOFTLOCK_MONITOR=0 ;; esac
   case "$AUTO_SOFTLOCK" in 0|1) : ;; *) AUTO_SOFTLOCK=0 ;; esac
+  case "$SOFTLOCK_DELTA_AUTO" in 0|1) : ;; *) SOFTLOCK_DELTA_AUTO=0 ;; esac
   case "$BACKUP_VAULT_ENABLED" in 0|1) : ;; *) BACKUP_VAULT_ENABLED=0 ;; esac
   if ! is_number "$BACKUP_VAULT_LIMIT" || [ "$BACKUP_VAULT_LIMIT" -lt 1 ] || [ "$BACKUP_VAULT_LIMIT" -gt 20 ]; then BACKUP_VAULT_LIMIT=5; fi
   case "$SOFTLOCK_SELECTIVE" in 0|1) : ;; *) SOFTLOCK_SELECTIVE=0 ;; esac
@@ -308,17 +310,22 @@ vector_enabled_manifest() {
     rm -f "$VEM_JSON"
     return 1
   fi
-  VEM_PKG="$(grep -Ec '"PACKAGE"[[:space:]]*:[[:space:]]*"[a-zA-Z0-9_.]+"' "$VEM_JSON" || :)"
-  VEM_STATUS="$(grep -Ec '"STATUS"[[:space:]]*:[[:space:]]*"enabled"' "$VEM_JSON" || :)"
-  [ "$VEM_PKG" = "$VEM_STATUS" ] || { rm -f "$VEM_JSON"; return 1; }
+  VEM_PKG="$(grep -Eo '"PACKAGE"[[:space:]]*:[[:space:]]*"[a-zA-Z0-9_.]+"' "$VEM_JSON" | wc -l | tr -d ' ')"
+  VEM_STATUS="$(grep -Eo '"STATUS"[[:space:]]*:[[:space:]]*"enabled"' "$VEM_JSON" | wc -l | tr -d ' ')"
+  VEM_ALL_PKG="$(grep -Eo '"PACKAGE"[[:space:]]*:' "$VEM_JSON" | wc -l | tr -d ' ')"
+  VEM_ALL_STATUS="$(grep -Eo '"STATUS"[[:space:]]*:' "$VEM_JSON" | wc -l | tr -d ' ')"
+  [ "$VEM_PKG" = "$VEM_STATUS" ] && [ "$VEM_PKG" = "$VEM_ALL_STATUS" ] && [ "$VEM_PKG" = "$VEM_ALL_PKG" ] || { rm -f "$VEM_JSON"; return 1; }
   if [ "$VEM_PKG" = 0 ]; then
     grep -Eq '"data"[[:space:]]*:[[:space:]]*\[[[:space:]]*\]' "$VEM_JSON" || { rm -f "$VEM_JSON"; return 1; }
   fi
-  if ! sed -n 's/.*"PACKAGE"[[:space:]]*:[[:space:]]*"\([a-zA-Z0-9_.]*\)".*/\1/p' "$VEM_JSON" | grep -v '^lspd$' | LC_ALL=C sort -u > "$VEM_DEST"; then
-    rm -f "$VEM_JSON" "$VEM_DEST"
+  VEM_ROWS="$VEM_DEST.rows.$$"
+  grep -Eo '"PACKAGE"[[:space:]]*:[[:space:]]*"[a-zA-Z0-9_.]+"' "$VEM_JSON" | sed -n 's/.*"PACKAGE"[[:space:]]*:[[:space:]]*"\([a-zA-Z0-9_.]*\)".*/\1/p' > "$VEM_ROWS"
+  [ "$(wc -l < "$VEM_ROWS" | tr -d ' ')" = "$VEM_PKG" ] && [ -z "$(LC_ALL=C sort "$VEM_ROWS" | uniq -d)" ] || { rm -f "$VEM_ROWS" "$VEM_JSON"; return 1; }
+  if ! grep -v '^lspd$' "$VEM_ROWS" | LC_ALL=C sort -u > "$VEM_DEST"; then
+    rm -f "$VEM_ROWS" "$VEM_JSON" "$VEM_DEST"
     return 1
   fi
-  rm -f "$VEM_JSON"
+  rm -f "$VEM_ROWS" "$VEM_JSON"
   return 0
 }
 

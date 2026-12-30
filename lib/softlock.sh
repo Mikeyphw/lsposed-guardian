@@ -20,7 +20,7 @@ sl_record() {
   fi
 }
 sl_status() {
-  echo "softlock_enabled=$AUTO_SOFTLOCK"
+  echo "softlock_enabled=$({ [ "$AUTO_SOFTLOCK" = 1 ] || [ "$SOFTLOCK_DELTA_AUTO" = 1 ]; } && echo 1 || echo 0)"
   echo "softlock_monitor=$SOFTLOCK_MONITOR"
   echo "softlock_grace_seconds=$SOFTLOCK_GRACE_SECONDS"
   SL_LAST="$(read_first "$SL_DIR/boot-id")"

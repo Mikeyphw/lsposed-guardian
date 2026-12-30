@@ -563,3 +563,7 @@ acceptance are not closed by this packaging fix.
 - Required acceptance: native Devtool exact-tree validate/check/apply/commit
   against the current PR branch, then verify the new PR HEAD and complete
   hosted checks. Do not rerun an already committed overlay.
+
+## v0.13.0 SL01–SL05
+
+Implemented the automatic delta-first recovery lane described in [SOFTLOCK_DELTA.md](SOFTLOCK_DELTA.md). SL06 runtime monitoring and real-device qualification remain pending.

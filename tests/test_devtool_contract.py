@@ -375,7 +375,7 @@ class GuardianV0124ValidationRunnerContract(unittest.TestCase):
         # PR and release acceptance must run the full v0.12.4 host matrix.
         # The native Termux overlay applies only selected, safety-critical tests.
         suites = ('test_vector_compat.py', 'test_softlock.py',
-                  'test_softlock_extended.py', 'test_backup_vault.py',
+                  'test_softlock_extended.py', 'test_softlock_delta.py', 'test_backup_vault.py',
                   'test_boot_probe.py')
         for workflow in ('ci.yml', 'release.yml'):
             content = (ROOT / '.github' / 'workflows' / workflow).read_text()

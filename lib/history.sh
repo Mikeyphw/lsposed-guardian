@@ -64,7 +64,7 @@ history_capture() {
     [ -n "$HC_MOD" ] || continue
     case "$HC_MOD" in *[!a-zA-Z0-9_.]*|''|*..*) HC_FAILED=1; HC_REASON=invalid_module_identifier; break ;; esac
     printf 'M\t%s\n' "$HC_MOD" >> "$HC_RAW" || { HC_FAILED=1; break; }
-    if ! vector --json scope ls "$HC_MOD" > "$HC_SCOPE" 2>/dev/null ||
+    if ! vector_bounded 8 --json scope ls "$HC_MOD" > "$HC_SCOPE" 2>/dev/null ||
        ! grep -Eq '"success"[[:space:]]*:[[:space:]]*true' "$HC_SCOPE" ||
        ! history_scope_rows "$HC_SCOPE" > "$HC_BASE.rows"; then
       HC_FAILED=1; HC_REASON=vector_scope_unavailable; HC_BAD_MODULE="$HC_MOD"; break
@@ -247,7 +247,7 @@ history_decision() {
       HD_RESULT=CURRENT_VECTOR_STATE_UNAVAILABLE
     elif ! grep -Fxq "$HD_CANDIDATE" "$HD_BASE.current"; then
       HD_RESULT=CONFIGURATION_CHANGED_SINCE_CRASH
-    elif ! vector --json scope ls "$HD_CANDIDATE" > "$HD_BASE.scope" 2>/dev/null ||
+    elif ! vector_bounded 8 --json scope ls "$HD_CANDIDATE" > "$HD_BASE.scope" 2>/dev/null ||
          ! grep -Eq '"success"[[:space:]]*:[[:space:]]*true' "$HD_BASE.scope" ||
          ! history_scope_rows "$HD_BASE.scope" > "$HD_BASE.current-scope"; then
       HD_RESULT=CURRENT_VECTOR_STATE_UNAVAILABLE

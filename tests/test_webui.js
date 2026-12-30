@@ -30,6 +30,7 @@ const outputs={report:JSON.stringify(report),modules:`PACKAGE UID STATUS\n------
  'backup compare snap-20261118_120000_000001 snap-20261118_120000_000001':'database_same=yes',
  'backup limit 3 --apply':'backup_vault_limit=3',
  'softlock-on --apply':'PASS_GUARDIAN_SOFTLOCK_ARMED',
+ 'softlock-delta-on --apply':'Automatic delta repair armed',
  'softlock-off':'PASS_GUARDIAN_SOFTLOCK_DISARMED',
  'automatic-status':'auto_quarantine=0\nsafe_mode_armed=0\nauto_bootloop_reboot=0\nsafe_mode_owner=ASHREXCUE_DEFERRED\ncooldown_seconds=43200\ncrash_exclude_packages=com.openai.chatgpt,org.example.excluded\nhistory_monitor_enabled=1\npolicy=all_scoped\n',
  'history-changes':'interval_start_epoch=1793284661\ninterval_end_epoch=1793284800\nobservation_changes=NONE\n',
@@ -81,8 +82,9 @@ async function exercise(bridge,allowConfirmation=true){
  assert.match(t.map['sampler-fields'].children[0].children[1].textContent,/Unavailable/);
  assert.equal(t.map['crash-protection'].textContent,'Disabled');
  assert.equal(t.map['softlock-protection'].textContent,'Disabled · detection only');
- assert.equal(t.map['softlock-on'].disabled,true,'must arm fallback before softlock rescue');
- assert.equal(t.calls.some(c=>c.endsWith('softlock-on --apply')),false,'no silent softlock arming');
+ assert.equal(t.map['softlock-on'].disabled,false,'delta repair does not require hardware fallback or ownership');
+ assert.equal(t.calls.some(c=>c.endsWith('softlock-on --apply')||c.endsWith('softlock-delta-on --apply')),false,'no WebUI mutation on load');
+ t.map['softlock-on'].listeners.click();await delay();await delay();assert.ok(t.calls.some(c=>c.endsWith('softlock-delta-on --apply')),'enable delta repair command');
  t.map['softlock-probe'].listeners.click();await delay();await delay();assert.ok(t.calls.some(c=>c.endsWith('softlock-probe')),'read-only diagnostic can be invoked');
  assert.equal(t.calls.some(c=>c.includes('automatic-on --apply')),false,'no auto arming on load');
  assert.equal(t.map.modulelist.children.length,20,'20 compact module rows');
@@ -109,7 +111,7 @@ async function exercise(bridge,allowConfirmation=true){
  t.map['exclude-target'].value='invalid;reboot';t.map['add-exclusion'].listeners.click();await delay();assert.equal(t.calls.some(c=>c.includes('invalid;reboot')),false);
  assert.match(t.map.gates.textContent,/PASS_MANUAL_ONE_SHOT/);
  assert.equal(t.map.disarm.disabled,true);
- t.map.arm.listeners.click();await delay();await delay();assert.ok(t.calls.some(c=>c.endsWith('automatic-on --apply')));assert.equal(t.confirmCount(),4);
+ t.map.arm.listeners.click();await delay();await delay();assert.ok(t.calls.some(c=>c.endsWith('automatic-on --apply')));assert.equal(t.confirmCount(),5);
  assert.equal(t.map['backup-list'].children.length,2,'verified and invalid backup rows');
  t.map['backup-list'].children[0].children[2].listeners.click();await delay();
  assert.ok(t.calls.some(c=>c.endsWith('backup inspect snap-20261118_120000_000001')));

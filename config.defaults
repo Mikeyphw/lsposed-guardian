@@ -61,3 +61,7 @@ SOFTLOCK_SUSPECT=
 # Manual-only verified SQLite configuration snapshots; no background scheduler.
 BACKUP_VAULT_ENABLED=0
 BACKUP_VAULT_LIMIT=5
+
+# SL01–SL05: user-authorized automatic delta repair and one framework restart.
+# No blind restart, no live SQLite writes, no competing hardware reboot.
+SOFTLOCK_DELTA_AUTO=1

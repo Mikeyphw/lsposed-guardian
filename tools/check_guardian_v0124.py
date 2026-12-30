@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / 'tests'
 SUPPORTED = (
     'test_vector_compat.py', 'test_softlock.py',
-    'test_softlock_extended.py', 'test_backup_vault.py',
+    'test_softlock_extended.py', 'test_softlock_delta.py', 'test_backup_vault.py',
     'test_guardian.py', 'test_one_shot.py',
     'test_personal_auto.py', 'test_parity_continuity.py',
     'test_devtool_contract.py', 'test_boot_probe.py',
