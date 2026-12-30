@@ -11,8 +11,8 @@ const js=fs.readFileSync(path.join(ROOT,'webroot/main.js'),'utf8');
 const ids=[...html.matchAll(/\bid="([a-z][a-z0-9-]*)"/g)].map(m=>m[1]);
 assert.equal(new Set(ids).size,ids.length,'duplicate HTML id');
 function element(id=''){
- const e={id,dataset:{},className:'',textContent:'',value:'',hidden:false,disabled:false,children:[],listeners:{},attributes:{},
-  append(...args){this.children.push(...args)},appendChild(child){if(child.fragment)this.children.push(...child.children);else this.children.push(child);return child},
+ const e={get options(){return this.children},id,dataset:{},className:'',textContent:'',value:'',hidden:false,disabled:false,children:[],listeners:{},attributes:{},
+  append(...args){this.children.push(...args)},appendChild(child){if(child.fragment)this.children.push(...child.children);else this.children.push(child);if(this.id==='delta-journal-select'&&!this.value)this.value=child.value;return child},
   replaceChildren(){this.children=[];this.textContent=''},setAttribute(k,v){this.attributes[k]=v},
   addEventListener(name,fn){this.listeners[name]=fn},scrollIntoView(){}};
  e.classList={toggle(k,on){if(on)e.className+=' '+k;else e.className=e.className.replace(k,'')},add(k){e.className+=' '+k},remove(...a){for(const k of a)e.className=e.className.replace(k,'')}};
@@ -23,6 +23,8 @@ const report={producer:'lsposed-guardian',version:'0.12.2',boot_id:'aa-bb',last_
 const outputs={report:JSON.stringify(report),modules:`PACKAGE UID STATUS\n--------------------\n${inventory}`,
  doctor:'Boot stable\nEnabled Modules: 8\n',qualification:'qualification=UNQUALIFIED\nactual_early_boot_restore_test=PASS_MANUAL_ONE_SHOT_RECEIPT',integrity:'baseline=legacy_header_only\n',
  'softlock-status':'softlock_enabled=0\nsoftlock_monitor=1\nsoftlock_grace_seconds=180\nsoftlock_decision=clear\nsoftlock_reason=boot_progress_absent_twice\nsoftlock_last_epoch=1793369477\n',
+ 'softlock-delta-list':'11111111-2222-3333-4444-555555555555\tverified_recovered\n',
+ 'softlock-delta-inspect 11111111-2222-3333-4444-555555555555':'boot_id=11111111-2222-3333-4444-555555555555\njournal=verified_applied_prefix\npending=\naction\t1\tD\tmod.beta\tnew_module\t\t\n',
  'softlock-probe':'softlock_probe=no_boot_progress_window',
  'backup status':'backup_vault_enabled=1\nbackup_vault_mode=manual_only\nbackup_vault_count=2\nbackup_vault_limit=5\nbackup_vault_restore=unqualified_offline_only\n',
  'backup list':'snapshot=snap-20261118_120000_000001 status=verified\nsnapshot=snap-20261118_121000_000002 status=invalid',
@@ -86,6 +88,9 @@ async function exercise(bridge,allowConfirmation=true){
  assert.equal(t.calls.some(c=>c.endsWith('softlock-on --apply')||c.endsWith('softlock-delta-on --apply')),false,'no WebUI mutation on load');
  t.map['softlock-on'].listeners.click();await delay();await delay();assert.ok(t.calls.some(c=>c.endsWith('softlock-delta-on --apply')),'enable delta repair command');
  t.map['softlock-probe'].listeners.click();await delay();await delay();assert.ok(t.calls.some(c=>c.endsWith('softlock-probe')),'read-only diagnostic can be invoked');
+ await t.map['delta-journal-load'].listeners.click();assert.match(t.map['delta-journal-output'].textContent,/verified_applied_prefix/);
+ assert.equal(t.map['delta-journal-actions'].children.length,1);
+ await t.map['delta-journal-actions'].children[0].listeners.click();assert.ok(t.calls.some(c=>c.endsWith('softlock-delta-undo 11111111-2222-3333-4444-555555555555 1 --apply')));
  assert.equal(t.calls.some(c=>c.includes('automatic-on --apply')),false,'no auto arming on load');
  assert.equal(t.map.modulelist.children.length,20,'20 compact module rows');
  t.map.modulesearch.value='enabled1';t.map.modulesearch.listeners.input();assert.equal(t.map.modulelist.children.length,1);
@@ -111,7 +116,7 @@ async function exercise(bridge,allowConfirmation=true){
  t.map['exclude-target'].value='invalid;reboot';t.map['add-exclusion'].listeners.click();await delay();assert.equal(t.calls.some(c=>c.includes('invalid;reboot')),false);
  assert.match(t.map.gates.textContent,/PASS_MANUAL_ONE_SHOT/);
  assert.equal(t.map.disarm.disabled,true);
- t.map.arm.listeners.click();await delay();await delay();assert.ok(t.calls.some(c=>c.endsWith('automatic-on --apply')));assert.equal(t.confirmCount(),5);
+ t.map.arm.listeners.click();await delay();await delay();assert.ok(t.calls.some(c=>c.endsWith('automatic-on --apply')));assert.equal(t.confirmCount(),6);
  assert.equal(t.map['backup-list'].children.length,2,'verified and invalid backup rows');
  t.map['backup-list'].children[0].children[2].listeners.click();await delay();
  assert.ok(t.calls.some(c=>c.endsWith('backup inspect snap-20261118_120000_000001')));

@@ -5,7 +5,7 @@ G=/data/adb/modules/lsposed_guardian/guardian.sh
 OUT=$(mktemp "${TMPDIR:-/data/local/tmp}/guardian-check.XXXXXX") || exit 1
 status=0
 {
-  for task in selftest doctor quarantine-lab recovery-lab qualification integrity report; do
+  for task in selftest doctor quarantine-lab recovery-lab qualification integrity report softlock-status softlock-delta-list; do
     printf '\n=== %s ===\n' "$task"
     su -c "'$G' $task"
     rc=$?

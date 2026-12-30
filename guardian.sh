@@ -95,6 +95,11 @@ Usage: guardian.sh COMMAND [ARGS]
   softlock-off          Stop future post-boot automatic rescue actions
   softlock-delta-on --apply  Automatically repair confirmed delta and restart framework
   softlock-delta-off         Disarm automatic delta repair
+  softlock-delta-list        List recent incident IDs and outcomes
+  softlock-delta-inspect ID  Inspect verified applied actions (ID or current)
+  softlock-delta-qualification ID  Export read-only recovery evidence
+  softlock-delta-verify --apply  Reconcile current restart without restarting
+  softlock-delta-undo ID INDEX --apply  Reverse one verified action
   softlock-delta-undo-scope BOOT_ID MODULE TARGET USER --apply  Restore one journaled scope
   softlock-session-probe  Read-only boot-progress/FallbackHome classification
   softlock-suspect PKG --apply  Preapprove ONE suspect; no immediate mutation
@@ -599,6 +604,11 @@ case "${1:-help}" in
   softlock-delta-off)
     personal_config_set SOFTLOCK_DELTA_AUTO 0 || exit 1
     echo "Automatic delta repair disarmed; existing journals preserved" ;;
+  softlock-delta-list) [ "$#" -eq 1 ] || exit 2; sd_list ;;
+  softlock-delta-inspect) [ "$#" -eq 2 ] || exit 2; sd_inspect "$2" ;;
+  softlock-delta-qualification) [ "$#" -eq 2 ] || exit 2; sd_qualification "$2" ;;
+  softlock-delta-verify) [ "$#" -eq 2 ] && [ "$2" = --apply ] || exit 2; sd_resume ;;
+  softlock-delta-undo) [ "$#" -eq 4 ] && [ "$4" = --apply ] || exit 2; sd_undo "$2" "$3" ;;
   softlock-delta-undo-scope)
     [ "${6:-}" = --apply ] && [ -z "${7:-}" ] || exit 2
     sd_undo_scope "$2" "$3" "$4" "$5" ;;

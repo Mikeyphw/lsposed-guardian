@@ -566,4 +566,8 @@ acceptance are not closed by this packaging fix.
 
 ## v0.13.0 SL01–SL05
 
-Implemented the automatic delta-first recovery lane described in [SOFTLOCK_DELTA.md](SOFTLOCK_DELTA.md). SL06 runtime monitoring and real-device qualification remain pending.
+Implemented the automatic delta-first recovery lane described in [SOFTLOCK_DELTA.md](SOFTLOCK_DELTA.md). SL06 runtime monitoring is intentionally omitted.
+
+## v0.13.1 SL07
+
+AshReXcue observational restart ownership, journal inspection and explicit action undo, restart verification reconciliation, and Android 16 physical acceptance evidence export. Physical qualification remains pending.

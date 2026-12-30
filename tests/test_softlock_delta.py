@@ -141,6 +141,91 @@ esac
         self.f.run_shell('service.sh')
         self.assertEqual(self.result(),'verified_recovered'); self.assertEqual(self.restarts().count('ctl.restart'),1)
 
+    def ash(self, state='stable', boot=None, lock=False):
+        root=self.f.base/'ash-modules'
+        mod=root/'AshLooper'; mod.mkdir(parents=True,exist_ok=True)
+        (mod/'module.prop').write_text('id=AshLooper\nversionCode=260\n')
+        ash=self.f.base/'ash-state'; (ash/'locks').mkdir(parents=True,exist_ok=True)
+        self.f.env.update(GUARDIAN_ASH_MODULE_ROOT=str(root),GUARDIAN_ASH_STATE_DIR=str(ash))
+        (ash/'boot_state.prop').write_text(f'boot_id={boot or self.current}\nstate={state}\nloops=0\ndisable=none\n')
+        if lock: (ash/'locks/service.lock').mkdir()
+        return ash
+
+    def test_ash_stable_released_allows_delta(self):
+        self.good(); self.ash()
+        self.f.mods.write_text(json.dumps({'mod.alpha':True,'mod.beta':True}))
+        self.incident_boot()
+        self.assertEqual(self.result(),'verified_recovered')
+        self.assertEqual((self.incident/'coordination').read_text().strip(),'ash_stable')
+        self.assertEqual(self.restarts().count('ctl.restart'),1)
+
+    def test_ash_stable_but_locked_defers_without_mutation(self):
+        self.good(); self.ash(lock=True)
+        self.f.mods.write_text(json.dumps({'mod.alpha':True,'mod.beta':True}))
+        self.incident_boot()
+        self.assertEqual(self.result(),'ash_deferred')
+        self.assertTrue(self.mods()['mod.beta']); self.assertEqual(self.restarts(),'')
+        self.assertEqual((self.incident/'coordination').read_text().strip(),'ash_watchdog_active')
+
+    def test_ash_reclaims_ownership_after_first_action(self):
+        self.good(); self.ash()
+        v=self.f.vector.read_text().replace("with open(modules_path,'w') as fp: json.dump(mods,fp)", """with open(modules_path,'w') as fp: json.dump(mods,fp)
+  if args[1]=='disable':
+    os.mkdir(os.path.join(os.environ['GUARDIAN_ASH_STATE_DIR'],'locks','service.lock'))""")
+        self.f.vector.write_text(v)
+        self.f.mods.write_text(json.dumps({'mod.alpha':True,'mod.beta':True,'mod.gamma':True}))
+        self.incident_boot()
+        self.assertEqual(self.result(),'partial_or_unverified_no_restart')
+        self.assertFalse(self.mods()['mod.beta']); self.assertTrue(self.mods()['mod.gamma'])
+        self.assertEqual(self.restarts(),'')
+
+    def test_ash_stale_receipt_defers(self):
+        self.good(); self.ash(boot=self.previous)
+        self.f.mods.write_text(json.dumps({'mod.alpha':True,'mod.beta':True}))
+        self.incident_boot()
+        self.assertEqual(self.result(),'ash_deferred')
+        self.assertEqual(self.restarts(),''); self.assertTrue(self.mods()['mod.beta'])
+
+    def test_ash_failed_receipt_defers(self):
+        self.good(); self.ash(state='failed')
+        self.f.mods.write_text(json.dumps({'mod.alpha':True,'mod.beta':True}))
+        self.incident_boot()
+        self.assertEqual(self.result(),'ash_deferred'); self.assertEqual(self.restarts(),'')
+
+    def test_ash_duplicate_receipt_defers(self):
+        self.good(); ash=self.ash()
+        with (ash/'boot_state.prop').open('a') as f: f.write('state=stable\n')
+        self.f.mods.write_text(json.dumps({'mod.alpha':True,'mod.beta':True}))
+        self.incident_boot()
+        self.assertEqual(self.result(),'ash_deferred'); self.assertEqual(self.restarts(),'')
+
+    def test_journal_inspect_qualification_and_module_undo(self):
+        self.good(); self.f.mods.write_text(json.dumps({'mod.alpha':True,'mod.beta':True})); self.incident_boot()
+        self.assertIn(self.current,self.f.run_shell('guardian.sh','softlock-delta-list'))
+        raw=self.f.run_shell('guardian.sh','softlock-delta-inspect','current')
+        self.assertIn('journal=verified_applied_prefix',raw)
+        self.assertIn('action\t1\tD\tmod.beta',raw)
+        self.assertIn('repair_evidence=verified_config_and_changed_pid',self.f.run_shell('guardian.sh','softlock-delta-qualification','current'))
+        self.f.run_shell('guardian.sh','softlock-delta-undo',self.current,'1','--apply')
+        self.assertTrue(self.mods()['mod.beta'])
+        self.assertEqual((self.incident/'undo-1').read_text().strip(),'verified')
+        self.f.run_shell('guardian.sh','softlock-delta-undo',self.current,'1','--apply',expect=1)
+        self.assertEqual(self.restarts().count('ctl.restart'),1)
+
+    def test_journal_tamper_refuses_undo(self):
+        self.good(); self.f.mods.write_text(json.dumps({'mod.alpha':True,'mod.beta':True})); self.incident_boot()
+        (self.incident/'applied').write_text('1\tD\tmod.gamma\tnew_module\t\n')
+        self.assertIn('journal=no_verified_applied_prefix',self.f.run_shell('guardian.sh','softlock-delta-inspect','current'))
+        self.f.run_shell('guardian.sh','softlock-delta-undo',self.current,'1','--apply',expect=1)
+        self.assertFalse(self.mods()['mod.beta'])
+
+    def test_reconcile_unverified_restart_never_restarts(self):
+        self.good(); self.f.mods.write_text(json.dumps({'mod.alpha':True,'mod.beta':True})); self.incident_boot()
+        (self.incident/'result').write_text('restart_unverified_no_retry\n')
+        self.f.run_shell('guardian.sh','softlock-delta-verify','--apply')
+        self.assertEqual(self.result(),'verified_recovered')
+        self.assertEqual(self.restarts().count('ctl.restart'),1)
+
     def test_loaded_unique_critical_delta_prioritizes_candidate(self):
         a=self.f.base/'plan'; b=self.f.base/'config'; a.write_text('D\tmod.beta\tnew_module\nD\tmod.gamma\tnew_module\n'); b.write_text('M\tmod.beta\t1\nM\tmod.gamma\t1\nS\tmod.beta\tsystem\t0\n')
         inc=self.f.state/'incidents'/self.previous;inc.mkdir(parents=True,exist_ok=True);(inc/'loaded').write_text('mod.beta\n')

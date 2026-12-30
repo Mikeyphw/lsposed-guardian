@@ -78,14 +78,14 @@ fi
 # Observe current boot BEFORE rotating success receipts or beginning collectors.
 SL_OBSERVE_RESULT=0
 # Reconcile a durable restart request without issuing a second restart.
-if [ "$SOFTLOCK_DELTA_AUTO" = 1 ] && sd_resume; then
+if sd_resume; then
   SL_DELTA_REPAIRED=1
 else
   # A previously interrupted change/restart cannot be silently promoted by a
   # later normal observation in the same kernel boot. Require reconciliation.
-  if [ "$SOFTLOCK_DELTA_AUTO" = 1 ]; then
+  if [ -d "$SD_ROOT/incidents/$ID" ]; then
     case "$(read_first "$SD_ROOT/incidents/$ID/result")" in
-      applying|partial_or_unverified_no_restart|restart_requested|restart_blocked|restart_config_unverified|restart_unverified_no_retry|verified_recovered)
+      ash_deferred|planning|applying|partial_or_unverified_no_restart|restart_requested|restart_blocked|restart_config_unverified|restart_unverified_no_retry|verified_recovered)
         log WARN 'Prior delta transaction unresolved; no repeat or healthy promotion'; exit 0;;
     esac
   fi

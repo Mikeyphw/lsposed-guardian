@@ -70,6 +70,12 @@
       <div class="panel setting-panel"><div class="setting-head"><div><h3>Bootloop fallback</h3><p>Independent Vector disable marker, not a database restore</p></div><strong id="safe-state">Checking</strong></div><p class="subtle" id="safe-owner">Checking AshReXcue ownership…</p><div class="actions"><button id="safe-arm" class="btn-secondary" type="button" disabled>Enable fallback</button><button id="safe-disarm" class="btn-secondary" type="button" disabled>Disable fallback</button></div></div>
       <div class="panel setting-panel"><div class="setting-head"><div><h3>Post-boot soft-lock protection</h3><p>Detect boot-progress stalls and corroborated FallbackHome/keyguard failures after boot-completed</p></div><strong id="softlock-state">Checking</strong></div>
         <div id="softlock-details" class="kv-grid"></div>
+        <details><summary>Recovery journal</summary>
+          <div class="actions"><button id="delta-journal-load" type="button" class="btn-secondary">Load incidents</button></div>
+          <label for="delta-journal-select">Incident</label><select id="delta-journal-select"></select>
+          <pre id="delta-journal-output">Load incidents to inspect verified repairs.</pre>
+          <div id="delta-journal-actions" class="actions"></div>
+        </details>
         <div class="actions"><button id="softlock-on" type="button" class="btn-secondary" disabled>Enable automatic delta repair</button><button id="softlock-off" type="button" class="btn-danger" disabled>Disarm soft-lock rescue</button><button id="softlock-probe" type="button" class="btn-secondary">Run read-only probe</button></div>
         <p class="fine-print">Opt-in separately; this action arms the necessary bootloop fallback and watchdog, without enabling crash quarantine. Requires sustained, correlated evidence; FallbackHome or locked status alone never permits recovery. Does not use lock/unlock state as a failure signal. One verified Vector disable marker and one reboot attempt; never touches the database. Some ROMs do not expose sufficient window evidence.</p></div>
       <div class="panel setting-panel"><div class="setting-head"><div><h3>Selective soft-lock rescue</h3><p>One preapproved module · verified quarantine · one framework restart</p></div><strong id="selective-state">Checking</strong></div>
