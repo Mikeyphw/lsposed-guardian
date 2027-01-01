@@ -6,3 +6,20 @@ The listener starts independently from the boot service before boot-completion c
 The request is latched durably per boot before dispatch; the existing service lock serializes manual and automatic recovery. The ordinary boot service yields on a pending request. The manual lane does not fabricate a confirmed softlock observation, and bypasses automatic-monitor enablement only with its own authorization; it may enter before boot_completed if Zygote and Vector are responsive. It still requires verified inventory, suspect or known-good delta, protected-module exclusions, AshReXcue admission and repeated ownership checks, exact postimage, a durable one-shot restart and two clear UI observations. A failed repair or missing delta cannot cause a blind restart or hardware fallback. No live DB edits or SQLite restore. On verified recovery, update the rolling reference only; do not replace pinned DB. If a process dies or a lock remains, do not retry automatically; inspect the shared journal and use the existing read-only qualification or `manual-recovery-verify --apply` (verification only; never another restart). AshReXcue may defer manual recovery.
 
 Commands: `manual-recovery-status`, `manual-recovery-doctor`, `manual-recovery-history`, `manual-recovery-on --apply`, `manual-recovery-off`, `manual-recovery-auth-on --apply`, `manual-recovery-auth-off`. Device acceptance: on a recoverable test device boot normally and verify healthy receipt, listener status and no ordinary Lockdown mutation; then reproduce a known unresolved boot, press Lockdown once, inspect history and the existing softlock-delta journal; verify one restart and repaired modules before declaring qualified. No forced device test from host.
+
+## MR07 — Explicit forced next-boot recovery (alpha.2)
+
+From a root terminal:
+```sh
+su -c '/data/adb/modules/lsposed_guardian/guardian.sh recovery-next-boot --apply'
+```
+Then reboot normally. Arming only persists the current kernel boot identity in root-private storage; no Vector, Android UI, previous checkpoint, health flag or enabled detection setting is required. It does not reboot or change modules. Same-kernel framework restarts do not consume the request. The next hardware boot's post-fs-data hook claims it atomically, including when the service never subsequently starts. It will not automatically carry forward to a third boot.
+
+The claimed boot prioritizes the forced lane before usual health checks/Lockdown and Guardian's automatic safe-mode fallback. It waits a bounded interval for Zygote, system_server and Vector; an existing offline-restore transaction, AshReXcue ownership, protected-module exclusion, unverifiable inventory, missing actionable suspect/delta or cancelled authorization still block unsafe mutations. It uses the existing journaled repair engine and requests only one verified framework restart after actual verified repair; no blind restart, full reboot, DB edit, or automatic retry. A claimed attempt that fails is not certified healthy by Guardian. Existing quarantine records are retained. Explicitly arm again for another hardware boot if desired.
+
+- `recovery-next-boot-status`: queued origin, latest claimed boot, cancellation and result.
+- `recovery-next-boot-cancel`: remove queued request and revoke current authorization before subsequent guarded mutations; cannot undo an already-issued command.
+- `recovery-next-boot-verify --apply`: reconcile a surviving restart journal, without a new restart.
+- Emergency `automatic-off`, `softlock-off` and `safe-mode-disarm` additionally cancel MR07. This does not reverse existing quarantine or disable markers.
+
+Guardian itself and its early/late boot hooks must still execute; root access and working persistent /data are necessary for arming. This is not recovery-mode entry or a guarantee against failures that prevent these hooks or Vector from running.

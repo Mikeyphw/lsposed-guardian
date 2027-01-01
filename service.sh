@@ -13,11 +13,20 @@ MODDIR="${0%/*}"
 . "$MODDIR/lib/incident.sh" || exit 0
 . "$MODDIR/lib/softlock-delta.sh" || exit 0
 . "$MODDIR/lib/manual-recovery.sh" || exit 0
+. "$MODDIR/lib/forced-recovery.sh" || exit 0
 init_state || exit 0
 load_config
 ID="$(boot_id)"
 [ -n "$ID" ] || exit 0
 # Refuse to label a different boot successful (or run after a missing boot hook).
+# A claimed explicit request owns this boot before any health admission.
+if fr_reserved; then
+  LOCK="${GUARDIAN_LOCK_DIR:-/dev/lsposed_guardian_service_lock}"
+  mkdir "$LOCK" 2>/dev/null || exit 0
+  trap 'rmdir "$LOCK" 2>/dev/null || :' EXIT HUP INT TERM
+  fr_run || log WARN 'Forced next-boot recovery unresolved; no retry or healthy promotion'
+  exit 0
+fi
 if [ "$MANUAL_RECOVERY_ENABLED" = 1 ] && mr_unresolved && command -v cmd >/dev/null 2>&1; then
   sh "$MODDIR/manual-recovery-monitor.sh" </dev/null >/dev/null 2>&1 &
 fi

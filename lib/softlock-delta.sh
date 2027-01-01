@@ -58,7 +58,7 @@ sd_validate() {
 # Only a completed healthy UI observation (or verified rescue) may advance the
 # rolling reference. Passive configuration sampling is NOT health certification.
 sd_checkpoint() (
-  { [ "$SOFTLOCK_MONITOR" = 1 ] || { [ "$(read_first "$SD_ROOT/incidents/$(boot_id)/trigger")" = manual ] &&
+  { [ "$SOFTLOCK_MONITOR" = 1 ] || { { [ "$(read_first "$SD_ROOT/incidents/$(boot_id)/trigger")" = manual ] || [ "$(read_first "$SD_ROOT/incidents/$(boot_id)/trigger")" = forced ]; } &&
       [ "$(read_first "$SD_ROOT/incidents/$(boot_id)/result")" = verified_recovered ]; }; } &&
     [ "$(read_first "$SL_DIR/decision")" = clear ] &&
     [ "$(read_first "$SL_DIR/boot-id")" = "$(boot_id)" ] && boot_complete || exit 1
@@ -168,16 +168,16 @@ sd_coord_wait() (
 # quarantine lock. Manual requests never manufacture automatic confirmation.
 sd_lane_armed() (
   load_config
-  [ "$AUTO_RECOVERY" = 0 ] || exit 1
   case "$(read_first "$1/trigger")" in
-    manual) mr_authorized ;;
-    automatic|'') [ "$SOFTLOCK_DELTA_AUTO" = 1 ] && [ "$SOFTLOCK_MONITOR" = 1 ];;
+    forced) fr_authorized ;;
+    manual) [ "$AUTO_RECOVERY" = 0 ] && mr_authorized ;;
+    automatic|'') [ "$AUTO_RECOVERY" = 0 ] && [ "$SOFTLOCK_DELTA_AUTO" = 1 ] && [ "$SOFTLOCK_MONITOR" = 1 ];;
     *) exit 1;;
   esac
 )
 sd_framework_ready() (
   if boot_complete; then exit 0; fi
-  [ "$(read_first "$1/trigger")" = manual ] && mr_authorized &&
+  case "$(read_first "$1/trigger")" in manual|forced) sd_lane_armed "$1" || exit 1;; *) exit 1;; esac
     [ "$(getprop init.svc.zygote 2>/dev/null)" = running ] &&
     vector_bounded 8 status >/dev/null 2>&1
 )
@@ -231,16 +231,16 @@ sd_recover() (
   sd_init || exit 1
   id=$(boot_id); sd_id "$id" || exit 1
   lane="${1:-automatic}"
-  [ "$AUTO_RECOVERY" = 0 ] || exit 1
   case "$lane" in
-    manual) mr_authorized || exit 1;;
+    forced) fr_authorized || exit 1;;
+    manual) [ "$AUTO_RECOVERY" = 0 ] && mr_authorized || exit 1;;
     automatic)
-      [ "$SOFTLOCK_DELTA_AUTO" = 1 ] && [ "$SOFTLOCK_MONITOR" = 1 ] &&
+      [ "$AUTO_RECOVERY" = 0 ] && [ "$SOFTLOCK_DELTA_AUTO" = 1 ] && [ "$SOFTLOCK_MONITOR" = 1 ] &&
         [ "$(read_first "$SL_DIR/decision")" = confirmed ] && [ "$(read_first "$SL_DIR/boot-id")" = "$id" ] &&
         [ "$(read_first "$BOOT_DIR/pending-id")" = "$id" ] || exit 1;;
     *) exit 1;;
   esac
-  [ "$(read_first "$BOOT_DIR/last-success-id")" != "$id" ] &&
+  { [ "$lane" = forced ] || [ "$(read_first "$BOOT_DIR/last-success-id")" != "$id" ]; } &&
     [ ! -e "$BOOT_DIR/manual-restore" ] && [ ! -e "$OS_REQ" ] &&
     [ "$(getprop init.svc.zygote 2>/dev/null)" = running ] && command -v setprop >/dev/null 2>&1 || exit 1
   pid=$(pidof system_server 2>/dev/null | awk '{print $1}'); is_number "$pid" || exit 1
@@ -312,7 +312,7 @@ sd_undo_scope() (
 # restart; AshReXcue remains sole hardware-reboot owner when present.
 sd_escalate() (
   dir="$SD_ROOT/incidents/$(boot_id)"; [ -d "$dir" ] || exit 1
-  [ "$(read_first "$dir/trigger")" != manual ] || exit 1
+  case "$(read_first "$dir/trigger")" in automatic|'') :;; *) exit 1;; esac
   case "$(read_first "$dir/result")" in no_actionable_delta|no_verified_healthy_reference) :;; *) exit 1;; esac
   load_config
   [ "$SOFTLOCK_DELTA_AUTO" = 1 ] && [ "$AUTO_SOFTLOCK" = 1 ] && [ "$SOFTLOCK_SELECTIVE" = 0 ] &&

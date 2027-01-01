@@ -19,6 +19,7 @@ MODDIR="${0%/*}"
 . "$MODDIR/lib/incident.sh" || exit 1
 . "$MODDIR/lib/softlock-delta.sh" || exit 1
 . "$MODDIR/lib/manual-recovery.sh" || exit 1
+. "$MODDIR/lib/forced-recovery.sh" || exit 1
 init_state || { echo 'Cannot initialize Guardian state (root required)' >&2; exit 1; }
 load_config
 
@@ -89,6 +90,10 @@ Usage: guardian.sh COMMAND [ARGS]
   automatic-on --apply   Enable unattended scoped response + Vector bootloop fallback
   automatic-off         Stop new automatic actions without reboot
   automatic-status      Show automatic policy and bootloop state
+  recovery-next-boot --apply       Arm one forced repair for next kernel boot
+  recovery-next-boot-status        Inspect queued/claimed request
+  recovery-next-boot-cancel        Cancel queued or active authorization
+  recovery-next-boot-verify --apply Reconcile existing restart; never restarts
   manual-recovery-status|doctor|history  Inspect Lockdown recovery (read-only)
   manual-recovery-on --apply   Enable next-boot Lockdown listener
   manual-recovery-off          Stop manual recovery admission
@@ -577,6 +582,7 @@ case "${1:-help}" in
     echo 'current_modules_modified=false'
     ;;
   automatic-off)
+    fr_cancel || exit 1
     personal_config_set MANUAL_RECOVERY_ENABLED 0 || exit 1
     # Disable live collector responses immediately (reload per poll); boot
     # hook reads the same file on every next boot. Preserve any past marker.
@@ -604,6 +610,10 @@ case "${1:-help}" in
     echo "notifications_enabled=$ACTION_NOTIFICATIONS"
     echo 'legacy_unjournaled_sqlite_restore=DISABLED'
     ;;
+  recovery-next-boot) [ "$#" -eq 2 ] && [ "$2" = --apply ] || exit 2; fr_arm ;;
+  recovery-next-boot-status) [ "$#" -eq 1 ] || exit 2; fr_status ;;
+  recovery-next-boot-cancel) [ "$#" -eq 1 ] || exit 2; fr_cancel ;;
+  recovery-next-boot-verify) [ "$#" -eq 2 ] && [ "$2" = --apply ] || exit 2; fr_verify ;;
   manual-recovery-status) [ "$#" -eq 1 ] || exit 2; mr_status ;;
   manual-recovery-doctor) [ "$#" -eq 1 ] || exit 2; mr_doctor ;;
   manual-recovery-history) [ "$#" -eq 1 ] || exit 2; mr_history ;;
@@ -624,7 +634,7 @@ case "${1:-help}" in
     [ "$#" -eq 1 ] || exit 2
     personal_config_set MANUAL_RECOVERY_AUTH_FALLBACK 0 || exit 1
     echo 'manual_recovery_auth_fallback=0' ;;
-  softlock-status) sl_status; sd_status; mr_status ;;
+  softlock-status) sl_status; sd_status; mr_status; fr_status ;;
   softlock-delta-on)
     [ "${2:-}" = --apply ] && [ -z "${3:-}" ] || exit 2
     personal_config_set SOFTLOCK_DELTA_AUTO 1 || exit 1
@@ -713,6 +723,7 @@ case "${1:-help}" in
     personal_config_set AUTO_SOFTLOCK 1 || exit 1
     echo 'PASS_GUARDIAN_SOFTLOCK_ARMED; bounded Vector fallback and watchdog armed, crash policy unchanged' ;;
   softlock-off)
+    fr_cancel || exit 1
     personal_config_set MANUAL_RECOVERY_ENABLED 0 || exit 1
     personal_config_set SOFTLOCK_SELECTIVE 0 || exit 1
     personal_config_set SOFTLOCK_ZYGOTE_RESTART 0 || exit 1
@@ -765,6 +776,7 @@ case "${1:-help}" in
     personal_config_set AUTO_SAFE_MODE 1 || exit 1
     echo 'AUTO_SAFE_MODE=1; when boot threshold reached, Vector disable marker requested for next boot' ;;
   safe-mode-disarm)
+    fr_cancel || exit 1
     personal_config_set MANUAL_RECOVERY_ENABLED 0 || exit 1
     personal_config_set SOFTLOCK_SELECTIVE 0 || exit 1
     personal_config_set SOFTLOCK_ZYGOTE_RESTART 0 || exit 1
