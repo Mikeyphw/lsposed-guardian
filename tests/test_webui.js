@@ -22,7 +22,10 @@ const inventory=[...Array.from({length:8},(_,i)=>`mod.enabled${i+1}  ${10000+i} 
 const report={producer:'lsposed-guardian',version:'0.12.2',boot_id:'aa-bb',last_stable_boot_id:'aa-bb',vector_cli_available:true,historical_checkpoints:56,stored_crash_events:8,history_recent_poll:false,collector_recent_poll:true,quarantine_active:0,quarantine_pending:0,automatic_quarantine_enabled:false,snapshot_validation:'legacy_header_only',qualification:'UNQUALIFIED'};
 const outputs={report:JSON.stringify(report),modules:`PACKAGE UID STATUS\n--------------------\n${inventory}`,
  doctor:'Boot stable\nEnabled Modules: 8\n',qualification:'qualification=UNQUALIFIED\nactual_early_boot_restore_test=PASS_MANUAL_ONE_SHOT_RECEIPT',integrity:'baseline=legacy_header_only\n',
- 'softlock-status':'softlock_enabled=0\nsoftlock_monitor=1\nsoftlock_grace_seconds=180\nsoftlock_decision=clear\nsoftlock_reason=boot_progress_absent_twice\nsoftlock_last_epoch=1793369477\n',
+ 'softlock-status':'softlock_enabled=0\nsoftlock_monitor=1\nsoftlock_grace_seconds=180\nsoftlock_decision=clear\nsoftlock_reason=boot_progress_absent_twice\nsoftlock_last_epoch=1793369477\nmanual_recovery_enabled=1\nmanual_recovery_session=unresolved\nmanual_recovery_backend=statsd_report_readable\n',
+ 'manual-recovery-off':'manual_recovery_enabled=0',
+ 'manual-recovery-doctor':'manual_recovery_device_qualification=UNVERIFIED',
+ 'manual-recovery-history':'11111111-2222-3333-4444-555555555555\tstatsd_lockdown\tverified_recovered',
  'softlock-delta-list':'11111111-2222-3333-4444-555555555555\tverified_recovered\n',
  'softlock-delta-inspect 11111111-2222-3333-4444-555555555555':'boot_id=11111111-2222-3333-4444-555555555555\njournal=verified_applied_prefix\npending=\naction\t1\tD\tmod.beta\tnew_module\t\t\n',
  'softlock-probe':'softlock_probe=no_boot_progress_window',
@@ -84,6 +87,10 @@ async function exercise(bridge,allowConfirmation=true){
  assert.match(t.map['sampler-fields'].children[0].children[1].textContent,/Unavailable/);
  assert.equal(t.map['crash-protection'].textContent,'Disabled');
  assert.equal(t.map['softlock-protection'].textContent,'Disabled · detection only');
+ assert.equal(t.map['manual-state'].textContent,'Enabled');
+ assert.equal(t.map['manual-off'].disabled,false);
+ await t.map['manual-doctor'].listeners.click();assert.match(t.map['manual-output'].textContent,/UNVERIFIED/);
+ await t.map['manual-history'].listeners.click();assert.match(t.map['manual-output'].textContent,/statsd_lockdown/);
  assert.equal(t.map['softlock-on'].disabled,false,'delta repair does not require hardware fallback or ownership');
  assert.equal(t.calls.some(c=>c.endsWith('softlock-on --apply')||c.endsWith('softlock-delta-on --apply')),false,'no WebUI mutation on load');
  t.map['softlock-on'].listeners.click();await delay();await delay();assert.ok(t.calls.some(c=>c.endsWith('softlock-delta-on --apply')),'enable delta repair command');

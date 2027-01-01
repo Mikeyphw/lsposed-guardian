@@ -65,3 +65,8 @@ BACKUP_VAULT_LIMIT=5
 # SL01–SL05: user-authorized automatic delta repair and one framework restart.
 # No blind restart, no live SQLite writes, no competing hardware reboot.
 SOFTLOCK_DELTA_AUTO=1
+
+# Explicit Lockdown request during unresolved boot only (default ON).
+MANUAL_RECOVERY_ENABLED=1
+# Programmatic strong-auth requests are ambiguous; optional conservative fallback.
+MANUAL_RECOVERY_AUTH_FALLBACK=0

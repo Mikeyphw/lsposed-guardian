@@ -58,7 +58,9 @@ sd_validate() {
 # Only a completed healthy UI observation (or verified rescue) may advance the
 # rolling reference. Passive configuration sampling is NOT health certification.
 sd_checkpoint() (
-  [ "$SOFTLOCK_MONITOR" = 1 ] && [ "$(read_first "$SL_DIR/decision")" = clear ] &&
+  { [ "$SOFTLOCK_MONITOR" = 1 ] || { [ "$(read_first "$SD_ROOT/incidents/$(boot_id)/trigger")" = manual ] &&
+      [ "$(read_first "$SD_ROOT/incidents/$(boot_id)/result")" = verified_recovered ]; }; } &&
+    [ "$(read_first "$SL_DIR/decision")" = clear ] &&
     [ "$(read_first "$SL_DIR/boot-id")" = "$(boot_id)" ] && boot_complete || exit 1
   sd_init || exit 1
   id=$(boot_id); sd_id "$id" || exit 1
@@ -162,10 +164,27 @@ sd_coord_wait() (
   done
 )
 # Guard immediately before the actual command, also inside quarantine lock.
+# Re-evaluate the lane's authority at every mutation, including inside the
+# quarantine lock. Manual requests never manufacture automatic confirmation.
+sd_lane_armed() (
+  load_config
+  [ "$AUTO_RECOVERY" = 0 ] || exit 1
+  case "$(read_first "$1/trigger")" in
+    manual) mr_authorized ;;
+    automatic|'') [ "$SOFTLOCK_DELTA_AUTO" = 1 ] && [ "$SOFTLOCK_MONITOR" = 1 ];;
+    *) exit 1;;
+  esac
+)
+sd_framework_ready() (
+  if boot_complete; then exit 0; fi
+  [ "$(read_first "$1/trigger")" = manual ] && mr_authorized &&
+    [ "$(getprop init.svc.zygote 2>/dev/null)" = running ] &&
+    vector_bounded 8 status >/dev/null 2>&1
+)
 sd_action_guard() (
   dir="$1"
-  sd_coord_guard "$dir" && [ "$(boot_id)" = "$(basename "$dir")" ] &&
-    boot_complete && [ "$(pidof system_server 2>/dev/null | awk '{print $1}')" = "$(read_first "$dir/old-system-server")" ]
+  sd_lane_armed "$dir" && sd_coord_guard "$dir" && [ "$(boot_id)" = "$(basename "$dir")" ] &&
+    sd_framework_ready "$dir" && [ "$(pidof system_server 2>/dev/null | awk '{print $1}')" = "$(read_first "$dir/old-system-server")" ]
 )
 
 sd_status() {
@@ -185,7 +204,7 @@ sd_apply() (
     [ "$(db_sha "$dir/plan")" = "$(read_first "$dir/plan.sha256")" ] && cp "$dir/before" "$dir/expected" || exit 1
   tab=$(printf '\t'); n=0
   while IFS="$tab" read -r op pkg arg user; do
-    load_config; [ "$SOFTLOCK_DELTA_AUTO" = 1 ] && [ "$SOFTLOCK_MONITOR" = 1 ] && [ "$AUTO_RECOVERY" = 0 ] || exit 1
+    sd_lane_armed "$dir" || exit 1
     sd_action_guard "$dir" && sd_allowed "$pkg" &&
       [ "$(pidof system_server 2>/dev/null | awk '{print $1}')" = "$(read_first "$dir/old-system-server")" ] || exit 1
     sd_capture "$dir/current" && cmp -s "$dir/current" "$dir/expected" || exit 1
@@ -211,15 +230,23 @@ sd_apply() (
 sd_recover() (
   sd_init || exit 1
   id=$(boot_id); sd_id "$id" || exit 1
-  [ "$SOFTLOCK_DELTA_AUTO" = 1 ] && [ "$AUTO_RECOVERY" = 0 ] &&
-    [ "$(read_first "$SL_DIR/decision")" = confirmed ] && [ "$(read_first "$SL_DIR/boot-id")" = "$id" ] &&
-    [ "$(read_first "$BOOT_DIR/pending-id")" = "$id" ] && [ "$(read_first "$BOOT_DIR/last-success-id")" != "$id" ] &&
+  lane="${1:-automatic}"
+  [ "$AUTO_RECOVERY" = 0 ] || exit 1
+  case "$lane" in
+    manual) mr_authorized || exit 1;;
+    automatic)
+      [ "$SOFTLOCK_DELTA_AUTO" = 1 ] && [ "$SOFTLOCK_MONITOR" = 1 ] &&
+        [ "$(read_first "$SL_DIR/decision")" = confirmed ] && [ "$(read_first "$SL_DIR/boot-id")" = "$id" ] &&
+        [ "$(read_first "$BOOT_DIR/pending-id")" = "$id" ] || exit 1;;
+    *) exit 1;;
+  esac
+  [ "$(read_first "$BOOT_DIR/last-success-id")" != "$id" ] &&
     [ ! -e "$BOOT_DIR/manual-restore" ] && [ ! -e "$OS_REQ" ] &&
     [ "$(getprop init.svc.zygote 2>/dev/null)" = running ] && command -v setprop >/dev/null 2>&1 || exit 1
   pid=$(pidof system_server 2>/dev/null | awk '{print $1}'); is_number "$pid" || exit 1
   dir="$SD_ROOT/incidents/$id"; mkdir "$dir" 2>/dev/null || exit 1
   # Serialize with other delta incidents; existing quarantine operations use their own lock.
-  write_atomic "$dir/result" planning && write_atomic "$dir/old-system-server" "$pid" || exit 1
+  write_atomic "$dir/trigger" "$lane" && write_atomic "$dir/result" planning && write_atomic "$dir/old-system-server" "$pid" || exit 1
   sd_coord_wait "$dir" || { write_atomic "$dir/result" ash_deferred; exit 1; }
   write_atomic "$dir/coordination-admission" "$(read_first "$dir/coordination")" || exit 1
   sd_action_guard "$dir" || { write_atomic "$dir/result" restart_blocked; exit 1; }
@@ -250,8 +277,7 @@ sd_recover() (
   cp "$dir/plan" "$dir/plan.sealed" && write_atomic "$dir/plan.sha256" "$(db_sha "$dir/plan")" &&
     write_atomic "$dir/before.sha256" "$(db_sha "$dir/before")" && write_atomic "$dir/result" applying && sync || exit 1
   sd_apply "$dir" || { write_atomic "$dir/result" partial_or_unverified_no_restart; exit 1; }
-  load_config; [ "$SOFTLOCK_DELTA_AUTO" = 1 ] && [ "$SOFTLOCK_MONITOR" = 1 ] && [ "$AUTO_RECOVERY" = 0 ] &&
-    [ "$(boot_id)" = "$id" ] && [ "$(pidof system_server 2>/dev/null | awk '{print $1}')" = "$pid" ] || { write_atomic "$dir/result" restart_blocked; exit 1; }
+  sd_lane_armed "$dir" && [ "$(boot_id)" = "$id" ] && [ "$(pidof system_server 2>/dev/null | awk '{print $1}')" = "$pid" ] || { write_atomic "$dir/result" restart_blocked; exit 1; }
   write_atomic "$dir/after.sha256" "$(db_sha "$dir/after")" && write_atomic "$dir/result" restart_requested && sync || exit 1
   SOFTLOCK_ZYGOTE_RESTART=1
   if sl_soft_restart "$dir"; then sd_verify_repaired "$dir"; exit $?; fi
@@ -286,6 +312,7 @@ sd_undo_scope() (
 # restart; AshReXcue remains sole hardware-reboot owner when present.
 sd_escalate() (
   dir="$SD_ROOT/incidents/$(boot_id)"; [ -d "$dir" ] || exit 1
+  [ "$(read_first "$dir/trigger")" != manual ] || exit 1
   case "$(read_first "$dir/result")" in no_actionable_delta|no_verified_healthy_reference) :;; *) exit 1;; esac
   load_config
   [ "$SOFTLOCK_DELTA_AUTO" = 1 ] && [ "$AUTO_SOFTLOCK" = 1 ] && [ "$SOFTLOCK_SELECTIVE" = 0 ] &&
@@ -342,7 +369,7 @@ sd_inspect() (
   sd_id "$id" || exit 2
   dir="$SD_ROOT/incidents/$id"; [ -d "$dir" ] && [ ! -L "$dir" ] || exit 1
   echo "boot_id=$id"
-  for key in result source coordination coordination-admission old-system-server new-system-server plan.sha256 after.sha256 pending; do
+  for key in result trigger source coordination coordination-admission old-system-server new-system-server plan.sha256 after.sha256 pending; do
     printf '%s=%s\n' "$(printf '%s' "$key" | tr '.-' '__')" "$(read_first "$dir/$key")"
   done
   if sd_journal_valid "$dir"; then

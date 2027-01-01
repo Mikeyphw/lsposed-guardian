@@ -78,6 +78,11 @@
         </details>
         <div class="actions"><button id="softlock-on" type="button" class="btn-secondary" disabled>Enable automatic delta repair</button><button id="softlock-off" type="button" class="btn-danger" disabled>Disarm soft-lock rescue</button><button id="softlock-probe" type="button" class="btn-secondary">Run read-only probe</button></div>
         <p class="fine-print">Opt-in separately; this action arms the necessary bootloop fallback and watchdog, without enabling crash quarantine. Requires sustained, correlated evidence; FallbackHome or locked status alone never permits recovery. Does not use lock/unlock state as a failure signal. One verified Vector disable marker and one reboot attempt; never touches the database. Some ROMs do not expose sufficient window evidence.</p></div>
+      <div class="panel setting-panel"><div class="setting-head"><div><h3>Lockdown manual recovery</h3><p>Enabled by default during unresolved hardware boots only</p></div><strong id="manual-state">Checking</strong></div>
+        <div id="manual-details" class="kv-grid"></div>
+        <div class="actions"><button id="manual-on" type="button" class="btn-secondary" disabled>Enable manual recovery</button><button id="manual-off" type="button" class="btn-danger" disabled>Disable manual recovery</button><button id="manual-doctor" type="button" class="btn-secondary">Diagnostics</button><button id="manual-history" type="button" class="btn-secondary">History</button></div>
+        <pre id="manual-output">Device qualification pending. Normal Lockdown after a certified boot is unaffected.</pre>
+      </div>
       <div class="panel setting-panel"><div class="setting-head"><div><h3>Selective soft-lock rescue</h3><p>One preapproved module · verified quarantine · one framework restart</p></div><strong id="selective-state">Checking</strong></div>
         <div id="selective-details" class="kv-grid"></div>
         <label for="softlock-suspect">Preapproved suspect package</label><div class="inline"><input id="softlock-suspect" type="text" placeholder="org.example.module" spellcheck="false" autocapitalize="off" autocomplete="off"><button id="save-softlock-suspect" type="button" class="btn-secondary" disabled>Save suspect</button></div>

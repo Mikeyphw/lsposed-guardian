@@ -12,11 +12,15 @@ MODDIR="${0%/*}"
 . "$MODDIR/lib/softlock.sh" || exit 0
 . "$MODDIR/lib/incident.sh" || exit 0
 . "$MODDIR/lib/softlock-delta.sh" || exit 0
+. "$MODDIR/lib/manual-recovery.sh" || exit 0
 init_state || exit 0
 load_config
 ID="$(boot_id)"
 [ -n "$ID" ] || exit 0
 # Refuse to label a different boot successful (or run after a missing boot hook).
+if [ "$MANUAL_RECOVERY_ENABLED" = 1 ] && mr_unresolved && command -v cmd >/dev/null 2>&1; then
+  sh "$MODDIR/manual-recovery-monitor.sh" </dev/null >/dev/null 2>&1 &
+fi
 [ "$(read_first "$BOOT_DIR/pending-id")" = "$ID" ] || { log WARN 'No matching pending boot record'; exit 0; }
 LOCK="${GUARDIAN_LOCK_DIR:-/dev/lsposed_guardian_service_lock}"
 mkdir "$LOCK" 2>/dev/null || exit 0
@@ -27,8 +31,10 @@ in_start || :
 in_sample || :
 WAITED=0
 while ! boot_complete; do
+  mr_request_pending && exit 0
   if [ "$WAITED" -ge "$BOOT_WAIT_SECONDS" ]; then
     log WARN 'Boot completion timeout; pending observation preserved'
+    mr_request_pending && exit 0
     sm_watchdog_reboot boot-timeout || :
     exit 0
   fi
@@ -47,6 +53,7 @@ PREVIOUS_PID=''
 SYSTEMUI_STRIKES=0
 ELAPSED=0
 while [ "$ELAPSED" -lt "$STABILITY_SECONDS" ]; do
+  mr_request_pending && exit 0
   if ! boot_complete; then
     log WARN 'Boot completion flag disappeared; pending observation preserved'
     exit 0
@@ -58,6 +65,7 @@ while [ "$ELAPSED" -lt "$STABILITY_SECONDS" ]; do
       log WARN "SystemUI instability observed ($SYSTEMUI_STRIKES/3)"
       if [ "$SYSTEMUI_STRIKES" -ge 3 ]; then
         log WARN 'SystemUI crash loop: pending boot deliberately not marked stable'
+        mr_request_pending && exit 0
         sm_watchdog_reboot systemui-three-strikes || :
         exit 0
       fi
@@ -79,6 +87,10 @@ fi
 SL_OBSERVE_RESULT=0
 # Reconcile a durable restart request without issuing a second restart.
 if sd_resume; then
+  if [ "$(read_first "$SD_ROOT/incidents/$ID/trigger")" = manual ]; then
+    mr_finalize "$(mr_dir)" || :
+    exit 0
+  fi
   SL_DELTA_REPAIRED=1
 else
   # A previously interrupted change/restart cannot be silently promoted by a
@@ -91,6 +103,7 @@ else
   fi
   sl_observe || SL_OBSERVE_RESULT=$?
 fi
+mr_request_pending && exit 0
 if [ "$SL_OBSERVE_RESULT" -eq 2 ]; then
   if [ "$SOFTLOCK_DELTA_AUTO" = 1 ]; then
     # New automatic lane owns this incident; never fall through after a partial repair.
@@ -127,14 +140,16 @@ fi
 
 # A failed snapshot must not make an otherwise stable boot count as a bootloop.
 # Only rotate a known-good DB when Vector's own consistent backup succeeds.
+mr_request_pending && exit 0
 successful_snapshot || :
+mr_request_pending && exit 0
 write_atomic "$BOOT_DIR/last-success-id" "$ID"
 write_atomic "$BOOT_DIR/failures" 0
 write_atomic "$BOOT_DIR/auto-reboot-count" 0 || :
 rm -f "$BOOT_DIR/pending-id" "$BOOT_DIR/recovery-performed"
 log HEALTH 'Boot stable, consecutive-failure counter cleared'
 # Separate rolling UI-certified reference; never overwrite the pinned DB.
-[ "$SOFTLOCK_DELTA_AUTO" != 1 ] || sd_checkpoint || log WARN 'Healthy delta checkpoint unavailable'
+{ [ "$SOFTLOCK_DELTA_AUTO" != 1 ] && [ "$MANUAL_RECOVERY_ENABLED" != 1 ]; } || sd_checkpoint || log WARN 'Healthy delta checkpoint unavailable'
 # A previous one-shot softlock attempt stays latched while Vector is disabled.
 # Only a *later* stable boot with Vector restored/healthy releases that latch.
 if [ -s "$STATE_DIR/softlock/recovery-attempt" ] &&

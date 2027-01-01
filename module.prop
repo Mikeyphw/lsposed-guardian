@@ -1,6 +1,6 @@
 id=lsposed_guardian
 name=LSPosed Guardian
-version=0.13.1
-versionCode=1301
+version=0.14.0-alpha.1
+versionCode=1400
 author=Community prototype
-description=Multi-signal post-boot health, automatic verified delta repair + one framework restart, capability-based Vector compatibility, optional verified manual backups; unsafe SQLite restores disabled.
+description=Boot-only Lockdown manual recovery, Multi-signal post-boot health, automatic verified delta repair + one framework restart, capability-based Vector compatibility, optional verified manual backups; unsafe SQLite restores disabled.

@@ -47,6 +47,8 @@ jobs:
         run: python3 -S -m unittest discover -s tests -p test_softlock_extended.py -q
       - name: Automatic softlock delta repair fixtures
         run: python3 -S -m unittest discover -s tests -p test_softlock_delta.py -q
+      - name: Boot-only manual Lockdown recovery fixtures
+        run: python3 -S -m unittest discover -s tests -p test_manual_recovery.py -q
       - name: Manual vault and SQLite failure fixtures
         run: python3 -S -m unittest discover -s tests -p test_backup_vault.py -q
       - name: Read-only boot-order probe fixtures

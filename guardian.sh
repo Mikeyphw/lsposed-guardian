@@ -18,6 +18,7 @@ MODDIR="${0%/*}"
 . "$MODDIR/lib/softlock.sh" || exit 1
 . "$MODDIR/lib/incident.sh" || exit 1
 . "$MODDIR/lib/softlock-delta.sh" || exit 1
+. "$MODDIR/lib/manual-recovery.sh" || exit 1
 init_state || { echo 'Cannot initialize Guardian state (root required)' >&2; exit 1; }
 load_config
 
@@ -88,6 +89,12 @@ Usage: guardian.sh COMMAND [ARGS]
   automatic-on --apply   Enable unattended scoped response + Vector bootloop fallback
   automatic-off         Stop new automatic actions without reboot
   automatic-status      Show automatic policy and bootloop state
+  manual-recovery-status|doctor|history  Inspect Lockdown recovery (read-only)
+  manual-recovery-on --apply   Enable next-boot Lockdown listener
+  manual-recovery-off          Stop manual recovery admission
+  manual-recovery-verify --apply  Reconcile an interrupted manual restart (never restarts)
+  manual-recovery-auth-on --apply  Allow conservative strong-auth fallback
+  manual-recovery-auth-off     Disable fallback
   softlock-status       Show current-boot softlock observation and rescue receipt
   softlock-events       Show last 30 root-logged softlock decisions
   softlock-probe        Read-only single boot-progress window probe
@@ -150,7 +157,7 @@ set_auto() {
 
 personal_config_set() {
   PCS_KEY="$1" PCS_VALUE="$2"
-  case "$PCS_KEY" in AUTO_QUARANTINE|AUTO_QUARANTINE_ALLOWLIST|AUTO_QUARANTINE_POLICY|AUTO_SAFE_MODE|AUTO_BOOTLOOP_REBOOT|AUTO_QUARANTINE_COOLDOWN_SECONDS|CRASH_EXCLUDE_PACKAGES|ACTION_NOTIFICATIONS|AUTO_SOFTLOCK|SOFTLOCK_DELTA_AUTO|SOFTLOCK_SELECTIVE|SOFTLOCK_ZYGOTE_RESTART|SOFTLOCK_SUSPECT|BACKUP_VAULT_ENABLED|BACKUP_VAULT_LIMIT) : ;; *) return 1;; esac
+  case "$PCS_KEY" in AUTO_QUARANTINE|AUTO_QUARANTINE_ALLOWLIST|AUTO_QUARANTINE_POLICY|AUTO_SAFE_MODE|AUTO_BOOTLOOP_REBOOT|AUTO_QUARANTINE_COOLDOWN_SECONDS|CRASH_EXCLUDE_PACKAGES|ACTION_NOTIFICATIONS|AUTO_SOFTLOCK|SOFTLOCK_DELTA_AUTO|MANUAL_RECOVERY_ENABLED|MANUAL_RECOVERY_AUTH_FALLBACK|SOFTLOCK_SELECTIVE|SOFTLOCK_ZYGOTE_RESTART|SOFTLOCK_SUSPECT|BACKUP_VAULT_ENABLED|BACKUP_VAULT_LIMIT) : ;; *) return 1;; esac
   case "$PCS_VALUE" in *[!a-zA-Z0-9_.,]*) return 1;; esac
   PCS_TEMP="$CFG.personal.$$"
   # Rewrite a known key or append it. No eval, no shell metacharacters.
@@ -570,6 +577,7 @@ case "${1:-help}" in
     echo 'current_modules_modified=false'
     ;;
   automatic-off)
+    personal_config_set MANUAL_RECOVERY_ENABLED 0 || exit 1
     # Disable live collector responses immediately (reload per poll); boot
     # hook reads the same file on every next boot. Preserve any past marker.
     personal_config_set AUTO_QUARANTINE 0 || exit 1
@@ -596,7 +604,27 @@ case "${1:-help}" in
     echo "notifications_enabled=$ACTION_NOTIFICATIONS"
     echo 'legacy_unjournaled_sqlite_restore=DISABLED'
     ;;
-  softlock-status) sl_status; sd_status ;;
+  manual-recovery-status) [ "$#" -eq 1 ] || exit 2; mr_status ;;
+  manual-recovery-doctor) [ "$#" -eq 1 ] || exit 2; mr_doctor ;;
+  manual-recovery-history) [ "$#" -eq 1 ] || exit 2; mr_history ;;
+  manual-recovery-verify) [ "$#" -eq 2 ] && [ "$2" = --apply ] || exit 2; mr_verify ;;
+  manual-recovery-on)
+    [ "$#" -eq 2 ] && [ "$2" = --apply ] || exit 2
+    personal_config_set MANUAL_RECOVERY_ENABLED 1 || exit 1
+    echo 'manual_recovery_enabled=1; listener starts on next boot' ;;
+  manual-recovery-off)
+    [ "$#" -eq 1 ] || exit 2
+    personal_config_set MANUAL_RECOVERY_ENABLED 0 || exit 1
+    echo 'manual_recovery_enabled=0; prior journals preserved' ;;
+  manual-recovery-auth-on)
+    [ "$#" -eq 2 ] && [ "$2" = --apply ] || exit 2
+    personal_config_set MANUAL_RECOVERY_AUTH_FALLBACK 1 || exit 1
+    echo 'manual_recovery_auth_fallback=1; requires fresh transition and visible boot-progress' ;;
+  manual-recovery-auth-off)
+    [ "$#" -eq 1 ] || exit 2
+    personal_config_set MANUAL_RECOVERY_AUTH_FALLBACK 0 || exit 1
+    echo 'manual_recovery_auth_fallback=0' ;;
+  softlock-status) sl_status; sd_status; mr_status ;;
   softlock-delta-on)
     [ "${2:-}" = --apply ] && [ -z "${3:-}" ] || exit 2
     personal_config_set SOFTLOCK_DELTA_AUTO 1 || exit 1
@@ -685,6 +713,7 @@ case "${1:-help}" in
     personal_config_set AUTO_SOFTLOCK 1 || exit 1
     echo 'PASS_GUARDIAN_SOFTLOCK_ARMED; bounded Vector fallback and watchdog armed, crash policy unchanged' ;;
   softlock-off)
+    personal_config_set MANUAL_RECOVERY_ENABLED 0 || exit 1
     personal_config_set SOFTLOCK_SELECTIVE 0 || exit 1
     personal_config_set SOFTLOCK_ZYGOTE_RESTART 0 || exit 1
     personal_config_set SOFTLOCK_DELTA_AUTO 0 || exit 1
@@ -736,6 +765,7 @@ case "${1:-help}" in
     personal_config_set AUTO_SAFE_MODE 1 || exit 1
     echo 'AUTO_SAFE_MODE=1; when boot threshold reached, Vector disable marker requested for next boot' ;;
   safe-mode-disarm)
+    personal_config_set MANUAL_RECOVERY_ENABLED 0 || exit 1
     personal_config_set SOFTLOCK_SELECTIVE 0 || exit 1
     personal_config_set SOFTLOCK_ZYGOTE_RESTART 0 || exit 1
     personal_config_set SOFTLOCK_DELTA_AUTO 0 || exit 1

@@ -144,6 +144,7 @@ sl_observe() {
   SL_MAX_SPENT=$((SOFTLOCK_GRACE_SECONDS * 2))
   sl_record observing observation_started || :
   while [ "$SL_SPENT" -le "$SL_MAX_SPENT" ]; do
+    if command -v mr_request_pending >/dev/null 2>&1 && mr_request_pending; then return 5; fi
     if ! boot_complete || [ "$(read_first "$BOOT_DIR/pending-id")" != "$(boot_id)" ]; then
       sl_record unverified boot_identity_changed || :; return 3
     fi
@@ -243,7 +244,7 @@ sl_watch_restart() {
 # Never change RescueParty counters; never repeat an attempted restart.
 sl_soft_restart() {
   [ "$SOFTLOCK_ZYGOTE_RESTART" = 1 ] || return 1
-  [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ] &&
+  { boot_complete || { [ -n "${1:-}" ] && sd_framework_ready "$1"; }; } &&
     [ "$(getprop init.svc.zygote 2>/dev/null)" = running ] || return 1
   command -v setprop >/dev/null 2>&1 || return 1
   SL_BEFORE_PID="$(pidof system_server 2>/dev/null | awk '{print $1}')"
