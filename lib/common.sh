@@ -34,6 +34,7 @@ load_config() {
   SOFTLOCK_MONITOR=1 SOFTLOCK_GRACE_SECONDS=180 AUTO_SOFTLOCK=0
   SOFTLOCK_SELECTIVE=0 SOFTLOCK_ZYGOTE_RESTART=0 SOFTLOCK_SUSPECT=
   SOFTLOCK_DELTA_AUTO=1
+  MANUAL_RECOVERY_ENABLED=1 MANUAL_RECOVERY_AUTH_FALLBACK=0
   BACKUP_VAULT_ENABLED=0 BACKUP_VAULT_LIMIT=5
   [ -f "$CFG" ] && . "$CFG"
   case "$AUTO_RECOVERY" in 0|1) : ;; *) AUTO_RECOVERY=0 ;; esac
@@ -43,6 +44,8 @@ load_config() {
   case "$SOFTLOCK_MONITOR" in 0|1) : ;; *) SOFTLOCK_MONITOR=0 ;; esac
   case "$AUTO_SOFTLOCK" in 0|1) : ;; *) AUTO_SOFTLOCK=0 ;; esac
   case "$SOFTLOCK_DELTA_AUTO" in 0|1) : ;; *) SOFTLOCK_DELTA_AUTO=0 ;; esac
+  case "$MANUAL_RECOVERY_ENABLED" in 0|1) : ;; *) MANUAL_RECOVERY_ENABLED=0 ;; esac
+  case "$MANUAL_RECOVERY_AUTH_FALLBACK" in 0|1) : ;; *) MANUAL_RECOVERY_AUTH_FALLBACK=0 ;; esac
   case "$BACKUP_VAULT_ENABLED" in 0|1) : ;; *) BACKUP_VAULT_ENABLED=0 ;; esac
   if ! is_number "$BACKUP_VAULT_LIMIT" || [ "$BACKUP_VAULT_LIMIT" -lt 1 ] || [ "$BACKUP_VAULT_LIMIT" -gt 20 ]; then BACKUP_VAULT_LIMIT=5; fi
   case "$SOFTLOCK_SELECTIVE" in 0|1) : ;; *) SOFTLOCK_SELECTIVE=0 ;; esac
@@ -125,7 +128,7 @@ write_atomic() {
 # Read the single installed source of truth. Never hardcode a second version in reports.
 guardian_version() {
   GV="$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
-  case "$GV" in ''|*[!0-9.]*) printf '%s' unknown ;; *) printf '%s' "$GV" ;; esac
+  if printf '%s\n' "$GV" | grep -Eq '^[0-9]+([.][0-9]+)+(-alpha[.][0-9]+)?$'; then printf '%s' "$GV"; else printf '%s' unknown; fi
 }
 
 # Older v0.4 snapshots did not retain their originating kernel boot ID.

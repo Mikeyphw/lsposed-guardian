@@ -13,13 +13,13 @@ OUT = ROOT / 'dist'
 VERSION = next(line.split('=',1)[1].strip() for line in (ROOT/'module.prop').read_text().splitlines() if line.startswith('version='))
 INSTALL = [
  'module.prop','config.defaults','customize.sh','action.sh','guardian.sh',
- 'post-fs-data.sh','service.sh','one-shot-offline-undo.sh','crash-monitor.sh','history-monitor.sh','selftest.sh','uninstall.sh',
+ 'post-fs-data.sh','service.sh','one-shot-offline-undo.sh','crash-monitor.sh','history-monitor.sh','manual-recovery-monitor.sh','selftest.sh','uninstall.sh',
  'lib/common.sh','lib/crash.sh','lib/history.sh','lib/quarantine.sh',
- 'lib/recovery-lab.sh','lib/quarantine-lab.sh','lib/qualification.sh','lib/policy.sh','lib/boot-probe.sh','lib/boot-trial.sh','lib/one-shot.sh','lib/auto-quarantine.sh','lib/safe-mode.sh','lib/softlock.sh','lib/softlock-delta.sh','lib/incident.sh','lib/vector-compat.sh','lib/backup-vault.sh',
- 'webroot/index.html','webroot/main.css','webroot/main.js','README.md','docs/ROADMAP.md','docs/SOFTLOCK_DELTA.md',
+ 'lib/recovery-lab.sh','lib/quarantine-lab.sh','lib/qualification.sh','lib/policy.sh','lib/boot-probe.sh','lib/boot-trial.sh','lib/one-shot.sh','lib/auto-quarantine.sh','lib/safe-mode.sh','lib/softlock.sh','lib/softlock-delta.sh','lib/manual-recovery.sh','lib/forced-recovery.sh','lib/manual-recovery-report.awk','lib/incident.sh','lib/vector-compat.sh','lib/backup-vault.sh',
+ 'webroot/index.html','webroot/main.css','webroot/main.js','README.md','docs/ROADMAP.md','docs/SOFTLOCK_DELTA.md','docs/MANUAL_RECOVERY.md',
 ]
 EXECUTABLE={'customize.sh','action.sh','guardian.sh','post-fs-data.sh','service.sh','one-shot-offline-undo.sh',
- 'crash-monitor.sh','history-monitor.sh','selftest.sh','uninstall.sh'}
+ 'crash-monitor.sh','history-monitor.sh','manual-recovery-monitor.sh','selftest.sh','uninstall.sh'}
 SKIP_DIRS={'.git','.devtool','.venv','dist','__pycache__','.pytest_cache','device-evidence'}
 SKIP_FILES={'.DS_Store','.devtool-wrapper.lock'}
 # Every static module-library source statement must have an install ZIP entry.
@@ -79,7 +79,7 @@ if __name__=='__main__':
  source=make(source_paths(),OUT/f'LSPosed-Guardian-{version}-source.zip')
  result={'schema_version':1,'producer':'guardian-repo-builder','version':VERSION,
          'source_revision':os.environ.get('GITHUB_SHA','not-recorded'),
-         'device_restore_qualified':False,'automatic_quarantine_enabled_by_default':False,'automatic_softlock_delta_enabled_by_default':True,
+         'device_restore_qualified':False,'automatic_quarantine_enabled_by_default':False,'automatic_softlock_delta_enabled_by_default':True,'manual_lockdown_recovery_enabled_by_default':True,
          'install':install,'source':source}
  (OUT/'build-evidence.json').write_text(json.dumps(result,indent=2)+'\n')
  print(json.dumps(result,indent=2))

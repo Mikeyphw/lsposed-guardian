@@ -6,10 +6,12 @@ MODDIR="${0%/*}"
 . "$MODDIR/lib/one-shot.sh" || exit 0
 . "$MODDIR/lib/safe-mode.sh" || exit 0
 . "$MODDIR/lib/incident.sh" || exit 0
+. "$MODDIR/lib/forced-recovery.sh" || exit 0
 init_state || exit 0
 load_config
 bp_early || :
 bt_early || :
+fr_claim || log WARN 'Forced recovery claim failed'
 os_early || :
 ID="$(boot_id)"
 [ -n "$ID" ] || { log ERROR 'Boot ID missing, refusing recovery'; exit 0; }
@@ -35,7 +37,7 @@ write_atomic "$BOOT_DIR/pending-id" "$ID" || exit 0
 
 # Retired legacy unjournaled auto SQLite restore: never call offline_restore.
 # Bootloop response is an opt-in KernelSU safe-mode marker only.
-sm_early || :
+fr_reserved || sm_early || :
 if [ -f "$BOOT_DIR/manual-restore" ]; then
   log WARN 'Legacy manual restore queue ignored; use guarded one-shot staging'
 fi

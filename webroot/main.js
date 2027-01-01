@@ -3,8 +3,8 @@
 // KernelSU exec's synchronous overload truncates output. Always use a named callback.
 const BASE='/data/adb/modules/lsposed_guardian/guardian.sh';
 const $=id=>document.getElementById(id);
-const READ_COMMANDS=new Set(['report','doctor','qualification','integrity','modules','history','history-changes','history-health','quarantine-status','quarantine-ledger','crash-audit','automatic-status','triage','collector-health','collect','notifications-status','softlock-status','softlock-delta-list','softlock-probe','softlock-events','softlock-session-probe','vector-capabilities','backup status','backup list']);
-const WRITE_COMMANDS=new Set(['automatic-on --apply','automatic-off','safe-mode-arm --apply','safe-mode-disarm','notifications-on --apply','notifications-off','notifications-test --apply','softlock-on --apply','softlock-delta-on --apply','softlock-off','softlock-selective-on --apply','softlock-selective-off','backup-enable --apply','backup-disable','backup create --apply']);
+const READ_COMMANDS=new Set(['report','doctor','qualification','integrity','modules','history','history-changes','history-health','quarantine-status','quarantine-ledger','crash-audit','automatic-status','triage','collector-health','collect','notifications-status','softlock-status','manual-recovery-doctor','manual-recovery-history','softlock-delta-list','softlock-probe','softlock-events','softlock-session-probe','vector-capabilities','backup status','backup list']);
+const WRITE_COMMANDS=new Set(['automatic-on --apply','automatic-off','safe-mode-arm --apply','safe-mode-disarm','notifications-on --apply','notifications-off','notifications-test --apply','softlock-on --apply','softlock-delta-on --apply','softlock-off','manual-recovery-on --apply','manual-recovery-off','softlock-selective-on --apply','softlock-selective-off','backup-enable --apply','backup-disable','backup create --apply']);
 const RETENTION=new Set(['1','3','5','10','20']);
 const SNAP_ID_RE=/^snap-[0-9]{8}_[0-9]{6}_[0-9]{6}$/;
 const COOLDOWNS=new Set(['3600','10800','21600','43200','86400','172800','604800']);
@@ -191,13 +191,20 @@ function renderProtection(){
  const bootLabel=!policyKnown?'Unavailable':sm?(bootOwner?'Armed · deferred to AshReXcue':reboot?'Armed · watchdog on':'Armed · no watchdog'):'Disabled';
  const softKnown=state.lastRefreshOk&&!state.raw['softlock-status']?.startsWith('Unavailable:')&&/^[01]$/.test(sl.softlock_enabled||'');
  const softOn=softKnown&&sl.softlock_enabled==='1',softDecision=sl.softlock_decision||'unavailable';
+ const manualKnown=state.lastRefreshOk&&/^[01]$/.test(sl.manual_recovery_enabled||'');
+ const manualOn=manualKnown&&sl.manual_recovery_enabled==='1';
+ text('manual-state',!manualKnown?'Unavailable':manualOn?'Enabled':'Off');
+ fields('manual-details',[['Boot eligibility',sl.manual_recovery_session||'Unknown'],['Detector',sl.manual_recovery_backend||'Not active'],['Trigger',sl.manual_recovery_request||'None'],['Result',sl.manual_recovery_result||'Not attempted'],['Delta result',sl.manual_recovery_delta_result||'Not attempted'],['Strong-auth fallback',sl.manual_recovery_auth_fallback==='1'?'Enabled':'Off'],['Device qualification','Unverified']]);
+ $('manual-on').disabled=!manualKnown||manualOn||state.writing||state.refreshing;
+ $('manual-off').disabled=!manualKnown||!manualOn||state.writing||state.refreshing;
+ $('manual-doctor').disabled=$('manual-history').disabled=state.writing||state.refreshing;
  const selective=sl.softlock_selective_enabled==='1',delta=sl.softlock_delta_auto==='1';
  const softBlocked=(!delta&&(selective?bootOwner:!sm||!reboot||bootOwner))||!r.softlock_monitor_enabled;
  const softLabel=!softKnown?'Unavailable':softOn?(softBlocked?'Armed · fallback unavailable':softDecision==='confirmed'?'Incident confirmed':softDecision==='clear'?'Armed · last boot check clear':'Armed · '+softDecision.replaceAll('_',' ')):'Disabled · detection only';
  text('softlock-protection',softLabel);text('softlock-state',!softKnown?'Unavailable':softOn?'Armed':'Off');
  statusClass($('softlock-protection'),softDecision==='confirmed'?'bad':!softKnown||softBlocked&&softOn?'warn':softOn?'good':null);
  $('softlock-on').disabled=!softKnown||softOn||sl.softlock_monitor!=='1'||(!delta&&!stable)||state.writing||state.refreshing;
- $('softlock-off').disabled=!softKnown||!softOn||state.writing||state.refreshing;
+ $('softlock-off').disabled=!softKnown||(!softOn&&!manualOn)||state.writing||state.refreshing;
  $('softlock-probe').disabled=state.writing||state.refreshing;
  fields('softlock-details',[['Current boot decision',softDecision.replaceAll('_',' ')],['Evidence',sl.softlock_reason||'Not recorded'],['Detection',sl.softlock_monitor==='1'?'Enabled':'Disabled / unavailable'],['Grace period',sl.softlock_grace_seconds?sl.softlock_grace_seconds+' seconds':'Unknown'],['Last observation',when(sl.softlock_last_epoch)],['Rescue attempted',sl.softlock_recovery_attempt||'No recorded attempt'],['Automatic action',softOn?(softBlocked?'Blocked by fallback policy':delta?'Delta repair + framework restart':'Armed for next boot'):'Disabled'],['Healthy reference',sl.softlock_delta_healthy_boot||'None yet'],['Delta result',sl.softlock_delta_result||'Not attempted'],['Delta source',sl.softlock_delta_plan_source||'None'],['Delta actions',sl.softlock_delta_actions||'0'],['AshReXcue coordination',sl.softlock_delta_coordination||sl.softlock_delta_ash_state||'Unknown']]);
  text('selective-state',!softKnown?'Unavailable':selective?'Armed':'Off');
@@ -286,7 +293,7 @@ async function analyze(){const target=$('target').value.trim();if(!safeTarget(ta
 async function modify(args,heading,warning){
  if(state.writing||state.refreshing)return;
  if(typeof window.confirm!=='function'||!window.confirm(`${heading}\n\n${warning}`))return;
- state.writing=true;for(const id of ['arm','disarm','safe-arm','safe-disarm','softlock-on','softlock-off','softlock-probe','selective-on','selective-off','session-probe','save-softlock-suspect','backup-enable','backup-disable','backup-create','backup-limit','backup-compare','save-cooldown','add-exclusion','notifications-on','notifications-off','notifications-test'])$(id).disabled=true;
+ state.writing=true;for(const id of ['arm','disarm','safe-arm','safe-disarm','softlock-on','softlock-off','softlock-probe','manual-on','manual-off','manual-doctor','manual-history','selective-on','selective-off','session-probe','save-softlock-suspect','backup-enable','backup-disable','backup-create','backup-limit','backup-compare','save-cooldown','add-exclusion','notifications-on','notifications-off','notifications-test'])$(id).disabled=true;
  text('message',`Applying: ${heading}…`);
  try{const result=await command(args);state.lastActionNotice=`${heading}: command returned ${result.trim().split(/\r?\n/)[0]||'success'}. Effective policy refreshed below.`}
  catch(e){state.lastActionNotice=`${heading} failed: ${errorText(e)}. Check effective policy.`}
@@ -334,6 +341,9 @@ $('disarm').addEventListener('click',()=>modify('automatic-off','Disarm all auto
 $('delta-journal-load').addEventListener('click',loadDeltaJournal);
 $('delta-journal-select').addEventListener('change',inspectDeltaJournal);
 $('softlock-on').addEventListener('click',()=>modify('softlock-delta-on --apply','Enable automatic delta repair','After confirmed post-boot failure, Guardian quarantines an evidenced suspect or rolls back the latest verified healthy configuration delta, then requests one framework restart. No blind restart or automatic SQLite restore.'));
+$('manual-on').addEventListener('click',()=>modify('manual-recovery-on --apply','Enable Lockdown recovery','During an unresolved boot, a fresh Lockdown press may initiate verified module repair and one framework restart. Listener starts next boot.'));
+$('manual-off').addEventListener('click',()=>modify('manual-recovery-off','Disable Lockdown recovery','No new manual repair actions. Existing journals are preserved.'));
+for(const [id,args] of [['manual-doctor','manual-recovery-doctor'],['manual-history','manual-recovery-history']])$(id).addEventListener('click',async()=>{try{text('manual-output',await command(args))}catch(e){text('manual-output',errorText(e))}});
 $('softlock-off').addEventListener('click',()=>modify('softlock-off','Disarm post-boot rescue','Detection remains read-only. Existing Vector disable markers and past recovery records will not be changed.'));
 $('save-softlock-suspect').addEventListener('click',()=>{const pkg=$('softlock-suspect').value.trim();if(!safePkg(pkg)){text('message','Invalid module package.');return}modify('softlock-suspect '+pkg+' --apply','Preapprove soft-lock suspect','Only this module is eligible for selective intervention. Selection is not proof of causality.');});
 $('selective-on').addEventListener('click',()=>modify('softlock-selective-on --apply','Arm selective soft-lock rescue','After sustained corroborated failure, Guardian may disable the approved module and restart Android Zygote once. This does NOT automatically arm a full reboot. Only enable after device compatibility testing.'));
